@@ -33,7 +33,7 @@ export default function Experience() {
             <span className="font-semibold text-accent">· Amnex Infotechnologies</span>
           </h3>
           <div className="mt-2 font-mono text-[12.5px] uppercase tracking-[0.12em] text-muted">
-            Feb 2024 – Present · Ahmedabad, India
+            Sep 2024 – Present · Ahmedabad, India
           </div>
           <ul className="mt-5 grid list-none gap-2.5">
             {bullets.map((b, i) => (
@@ -45,6 +45,17 @@ export default function Experience() {
               </li>
             ))}
           </ul>
+
+          <div className="relative mt-10">
+            <span className="absolute -left-[37px] top-2 h-3 w-3 rounded-full bg-line" />
+            <h3 className="font-serif text-[21px] font-bold">
+              Software Developer Intern{" "}
+              <span className="font-semibold text-accent">· Amnex Infotechnologies</span>
+            </h3>
+            <div className="mt-2 font-mono text-[12.5px] uppercase tracking-[0.12em] text-muted">
+              Feb 2024 – Aug 2024 · Ahmedabad, India
+            </div>
+          </div>
         </div>
       </Reveal>
     </section>
