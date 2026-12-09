@@ -295,3 +295,50 @@
     padding-bottom: 96px;
   }
 }
+
+/* ── Live map: buses move along their routes (LiveMap.tsx) ── */
+.live-map-bus {
+  offset-rotate: 0deg;
+  animation: live-map-drive linear infinite;
+}
+@keyframes live-map-drive {
+  from { offset-distance: 0%; }
+  to { offset-distance: 100%; }
+}
+.live-map-fence {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: live-map-fence 2.6s ease-out infinite;
+}
+@keyframes live-map-fence {
+  0% { transform: scale(0.6); opacity: 0.9; }
+  100% { transform: scale(1.5); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* freeze in place, spread along the routes, instead of stacking at the start */
+  .live-map-bus,
+  .live-map-fence {
+    animation-play-state: paused;
+  }
+}
+
+/* ── Theme switch: the new theme spreads from the click point like ink (ThemeToggle.tsx) ── */
+@property --ink-r {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+::view-transition-new(root) {
+  --ink-r: 0px;
+  -webkit-mask-image: radial-gradient(circle at var(--ink-x, 50%) var(--ink-y, 50%), #000 var(--ink-r), transparent calc(var(--ink-r) + 60px));
+  mask-image: radial-gradient(circle at var(--ink-x, 50%) var(--ink-y, 50%), #000 var(--ink-r), transparent calc(var(--ink-r) + 60px));
+  animation: ink-spread 0.75s cubic-bezier(0.55, 0, 0.2, 1) forwards;
+}
+@keyframes ink-spread {
+  to { --ink-r: 160vmax; }
+}

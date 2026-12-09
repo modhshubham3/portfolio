@@ -1,4 +1,5 @@
 import { BorderBeam } from "./ls/border-beam";
+import LiveMap from "./LiveMap";
 import Reveal from "./Reveal";
 import { Chip, SectionHead } from "./ui";
 
@@ -277,49 +278,55 @@ const alsoShipped = [
   },
 ];
 
-function ProjectCard({ p }: { p: Project }) {
+/* Bento layout: the flagship gets the big tile with the live map; the rest are compact.
+   Each tile keeps every bullet, folded under "What I built" so the section stays short. */
+const span = [
+  "lg:col-span-4 lg:row-span-2",
+  "lg:col-span-2",
+  "lg:col-span-2",
+  "lg:col-span-3",
+  "lg:col-span-3",
+];
+
+function ProjectTile({ p, i }: { p: Project; i: number }) {
+  const big = i === 0;
   return (
-    <article className="mt-[70px] grid grid-cols-2 items-center gap-[46px] first-of-type:mt-[52px] max-[900px]:grid-cols-1 max-[900px]:gap-6">
-      <div
-        className={`grid-bg lift relative min-h-[330px] overflow-hidden rounded-[14px] border border-line p-[26px] shadow-card max-[900px]:aspect-[480/330] max-[900px]:min-h-0 ${p.flip ? "order-2 max-[900px]:order-none" : ""}`}
-      >
-        <BorderBeam
-          size={110}
-          duration={9}
-          borderThickness={1.5}
-          colorFrom="var(--accent)"
-          colorTo="transparent"
-        />
-        <span className="relative z-10 font-mono text-[12.5px] text-ok">● {p.vtag}</span>
-        <div className="absolute inset-0">{p.svg}</div>
-        <div className="absolute inset-x-0 bottom-0 h-[172px] bg-panel" aria-hidden="true" />
-        <div className="absolute inset-x-0 bottom-[172px] h-[64px] bg-gradient-to-t from-panel to-transparent" aria-hidden="true" />
-        <div className="absolute bottom-[22px] left-[26px] right-[26px]">
-          <div className="font-mono text-[11.5px] tracking-[0.16em] text-accent">{p.pn}</div>
-          <h3 className="mt-1.5 font-serif text-[27px] font-bold">{p.vtitle}</h3>
-          <p className="mt-1 text-[14.5px] text-muted">{p.vsub}</p>
-        </div>
+    <article
+      className={`lift group relative flex flex-col overflow-hidden rounded-2xl border border-line bg-panel shadow-card ${span[i] ?? "lg:col-span-3"}`}
+    >
+      {big && (
+        <BorderBeam size={110} duration={9} borderThickness={1.5} colorFrom="var(--accent)" colorTo="transparent" />
+      )}
+      <div className={`grid-bg relative overflow-hidden border-b border-line ${big ? "min-h-[300px] flex-1 max-[700px]:min-h-[220px]" : "h-[150px]"}`}>
+        {big ? <LiveMap className="absolute inset-0 h-full w-full" dense /> : <div className="absolute inset-0 opacity-90">{p.svg}</div>}
+        <span className="absolute left-4 top-3.5 z-10 rounded-full bg-panel/90 px-2.5 py-1 font-mono text-[12px] text-ok shadow-card">
+          ● {p.vtag}
+        </span>
       </div>
-      <div>
-        <div className="mb-3 font-mono text-xs uppercase tracking-[0.18em] text-muted">
-          {p.eyebrow}
-        </div>
-        <p className="text-balance text-[21px] font-semibold leading-[1.4]">{p.plead}</p>
-        <ul className="mt-[18px] grid list-none gap-2.5">
-          {p.bullets.map((b, i) => (
-            <li
-              key={i}
-              className="relative pl-[18px] text-muted before:absolute before:left-[2px] before:text-accent before:content-['•'] [&_strong]:font-semibold [&_strong]:text-ink"
-            >
-              {b}
-            </li>
-          ))}
-        </ul>
-        <div className="mt-5 flex flex-wrap gap-[9px]">
-          {p.chips.map((c) => (
+      <div className={`flex flex-col p-6 ${big ? "" : "flex-1"}`}>
+        <h3 className={`font-serif font-bold leading-tight ${big ? "text-[28px]" : "text-[21px]"}`}>{p.vtitle}</h3>
+        <p className={`mt-2 text-muted ${big ? "text-[16.5px]" : "text-[15px]"}`}>{p.plead}</p>
+        <div className="mt-4 flex flex-wrap gap-2">
+          {(big ? p.chips : p.chips.slice(0, 4)).map((c) => (
             <Chip key={c}>{c}</Chip>
           ))}
         </div>
+        <details className={`group/d pt-5 ${big ? "" : "mt-auto"}`}>
+          <summary className="cursor-pointer list-none text-[14px] font-semibold text-accent [&::-webkit-details-marker]:hidden">
+            <span className="group-open/d:hidden">What I built ({p.bullets.length})</span>
+            <span className="hidden group-open/d:inline">Hide details</span>
+          </summary>
+          <ul className="mt-3 grid list-none gap-2">
+            {p.bullets.map((b, k) => (
+              <li
+                key={k}
+                className="relative pl-[18px] text-[14.5px] text-muted before:absolute before:left-[2px] before:text-accent before:content-['•'] [&_strong]:font-semibold [&_strong]:text-ink"
+              >
+                {b}
+              </li>
+            ))}
+          </ul>
+        </details>
       </div>
     </article>
   );
@@ -334,21 +341,15 @@ export default function Projects() {
           label="Selected Work"
           title="Production systems shipped at Amnex Infotechnologies."
         />
-        {projects.map((p) => (
-          <ProjectCard key={p.pn} p={p} />
-        ))}
-
-        <div className="mt-[70px] font-mono text-[12.5px] uppercase tracking-[0.2em] text-muted">
-          Also shipped
-        </div>
-        <div className="mt-5 grid grid-cols-2 gap-5 max-[700px]:grid-cols-1">
+        <div className="mt-[46px] grid grid-cols-1 gap-5 lg:grid-cols-6">
+          {projects.map((p, i) => (
+            <ProjectTile key={p.pn} p={p} i={i} />
+          ))}
           {alsoShipped.map((s) => (
-            <div
-              key={s.name}
-              className="lift rounded-xl border border-line bg-panel p-6 shadow-card"
-            >
-              <h3 className="font-serif text-[19px] font-bold">{s.name}</h3>
-              <p className="mt-2 text-[15.5px] text-muted">{s.text}</p>
+            <div key={s.name} className="lift rounded-2xl border border-line bg-panel p-6 shadow-card lg:col-span-3">
+              <div className="font-mono text-[12px] text-muted">Also shipped</div>
+              <h3 className="mt-1.5 font-serif text-[19px] font-bold">{s.name}</h3>
+              <p className="mt-2 text-[15px] text-muted">{s.text}</p>
               <div className="mt-3.5 font-mono text-xs text-accent">{s.stack}</div>
             </div>
           ))}

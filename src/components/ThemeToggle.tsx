@@ -19,9 +19,21 @@ export default function ThemeToggle() {
     );
   }, []);
 
-  const toggle = useCallback(() => {
+  const toggle = useCallback((e: React.MouseEvent<HTMLButtonElement>) => {
     const next = currentTheme() === "dark" ? "light" : "dark";
-    document.documentElement.setAttribute("data-theme", next);
+    const root = document.documentElement;
+    const apply = () => root.setAttribute("data-theme", next);
+    const doc = document as Document & { startViewTransition?: (cb: () => void) => unknown };
+    const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (doc.startViewTransition && !calm) {
+      /* the new theme spreads out from where the button was pressed (see globals.css) */
+      const x = e.clientX || window.innerWidth - 40, y = e.clientY || 40;
+      root.style.setProperty("--ink-x", `${x}px`);
+      root.style.setProperty("--ink-y", `${y}px`);
+      doc.startViewTransition(apply);
+    } else {
+      apply();
+    }
     try {
       localStorage.setItem("sm-theme", next);
     } catch {
