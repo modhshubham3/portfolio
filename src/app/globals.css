@@ -298,8 +298,9 @@
 
 /* ── Live map: buses move along their routes (LiveMap.tsx) ── */
 .live-map-bus {
-  offset-rotate: 0deg;
-  animation: live-map-drive linear infinite;
+  offset-rotate: auto;
+  /* drive to the end of the route, then back; no jump to the start */
+  animation: live-map-drive linear infinite alternate;
 }
 @keyframes live-map-drive {
   from { offset-distance: 0%; }
