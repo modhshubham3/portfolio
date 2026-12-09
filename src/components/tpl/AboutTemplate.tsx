@@ -1,4 +1,4 @@
-import { EXPERIENCE_YEARS } from "../lib/experience";
+import { EXPERIENCE_BREAKDOWN, EXPERIENCE_YEARS } from "../lib/experience";
 import { CountUp } from "../ls/count-up";
 import Reveal from "../Reveal";
 
@@ -8,7 +8,8 @@ const stats = [
     value: EXPERIENCE_YEARS,
     decimals: 1,
     suffix: "",
-    label: "Years in production",
+    label: "Years of experience",
+    note: EXPERIENCE_BREAKDOWN,
     icon: (
       <path d="M12 8v4l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
     ),
@@ -97,6 +98,9 @@ export default function AboutTemplate() {
                 numberClassName="[&_span]:text-ink"
               />
               <p className="mt-1.5 text-[14.5px] text-muted">{s.label}</p>
+              {"note" in s && s.note ? (
+                <p className="mt-1 text-[12.5px] text-muted">{s.note}</p>
+              ) : null}
             </div>
           ))}
         </div>

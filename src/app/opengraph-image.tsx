@@ -10,7 +10,7 @@ export const contentType = "image/png";
 const stats = [
   { value: "~700", label: "buses tracked live" },
   { value: "~6M", label: "GPS packets / day" },
-  { value: `${EXPERIENCE_LABEL} yrs`, label: "production .NET" },
+  { value: `${EXPERIENCE_LABEL} yrs`, label: "experience" },
 ];
 
 export default function Image() {

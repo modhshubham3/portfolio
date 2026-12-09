@@ -75,7 +75,29 @@ export default function HeroTemplate() {
             </TrackedLink>
           </div>
 
-          <div className="mt-8 flex items-center gap-5">
+          <ul className="mt-8 flex flex-wrap gap-x-7 gap-y-2 text-[14px] text-muted">
+            <li>
+              <strong className="text-ink">~700</strong> buses live-tracked
+            </li>
+            <li>
+              <strong className="text-ink">~6M</strong> GPS packets a day
+            </li>
+            <li>
+              <strong className="text-ink">3</strong> transport authorities
+            </li>
+          </ul>
+
+          <p className="mt-5 text-[15px] text-muted">
+            Open to .NET and full-stack roles, Ahmedabad or remote.{" "}
+            <a
+              href="mailto:modhshubham3@gmail.com?subject=Opportunity"
+              className="font-semibold text-ink underline underline-offset-4"
+            >
+              modhshubham3@gmail.com
+            </a>
+          </p>
+
+          <div className="mt-6 flex items-center gap-5">
             {socials.map((s) => (
               <a
                 key={s.label}
