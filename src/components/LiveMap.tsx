@@ -1,0 +1,68 @@
+/**
+ * A small, stylised city map with buses moving along their routes, pure SVG + CSS.
+ * No library and no JavaScript: each bus follows its route with CSS offset-path,
+ * and everything stands still when the visitor prefers reduced motion (see globals.css).
+ */
+const routes = [
+  { id: "a", d: "M20 240 C 90 200, 130 230, 190 180 S 300 110, 360 130 S 450 90, 470 60", dur: 16, buses: [0, 0.35, 0.7] },
+  { id: "b", d: "M30 70 C 110 90, 150 60, 220 110 S 330 230, 400 210 S 460 250, 480 270", dur: 20, buses: [0.15, 0.55] },
+  { id: "c", d: "M240 20 C 230 80, 270 120, 250 170 S 210 260, 260 310", dur: 13, buses: [0.2, 0.75] },
+];
+
+const stops = [
+  [190, 180],
+  [360, 130],
+  [220, 110],
+  [400, 210],
+  [250, 170],
+];
+
+export default function LiveMap({ className = "", dense = false }: { className?: string; dense?: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 500 320"
+      preserveAspectRatio="xMidYMid slice"
+      aria-hidden="true"
+      className={`live-map ${className}`}
+    >
+      {/* street grid */}
+      <g stroke="var(--line)" strokeWidth="1">
+        {Array.from({ length: dense ? 12 : 8 }, (_, i) => (
+          <line key={`v${i}`} x1={(i + 1) * (500 / (dense ? 13 : 9))} y1="0" x2={(i + 1) * (500 / (dense ? 13 : 9))} y2="320" />
+        ))}
+        {Array.from({ length: dense ? 8 : 5 }, (_, i) => (
+          <line key={`h${i}`} x1="0" y1={(i + 1) * (320 / (dense ? 9 : 6))} x2="500" y2={(i + 1) * (320 / (dense ? 9 : 6))} />
+        ))}
+      </g>
+
+      {/* routes */}
+      {routes.map((r) => (
+        <path key={r.id} d={r.d} fill="none" stroke="var(--accent)" strokeOpacity="0.35" strokeWidth="3" strokeLinecap="round" />
+      ))}
+
+      {/* stops, with a geofence ring on one of them */}
+      {stops.map(([x, y], i) => (
+        <circle key={i} cx={x} cy={y} r="4" fill="var(--panel)" stroke="var(--muted)" strokeWidth="1.5" />
+      ))}
+      <circle cx="360" cy="130" r="18" fill="var(--accent-dim)" stroke="var(--accent)" strokeOpacity="0.5" className="live-map-fence" />
+
+      {/* buses */}
+      {routes.flatMap((r) =>
+        r.buses.map((start, i) => (
+          <g
+            key={`${r.id}${i}`}
+            className="live-map-bus"
+            style={{
+              offsetPath: `path("${r.d}")`,
+              animationDuration: `${r.dur}s`,
+              animationDelay: `-${(start * r.dur).toFixed(2)}s`,
+            }}
+          >
+            <circle r="9" fill="var(--accent)" opacity="0.18" />
+            <circle r="4.5" fill="var(--accent)" stroke="var(--panel)" strokeWidth="1.5" />
+          </g>
+        )),
+      )}
+    </svg>
+  );
+}

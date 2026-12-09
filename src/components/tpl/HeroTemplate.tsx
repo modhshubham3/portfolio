@@ -1,5 +1,6 @@
 import { EXPERIENCE_LABEL } from "../lib/experience";
 import { HangingIdCard } from "../ls/HangingIdCard";
+import LiveMap from "../LiveMap";
 import TrackedLink from "../TrackedLink";
 
 const ACCENT = "#6d3bf5";
@@ -115,8 +116,16 @@ export default function HeroTemplate() {
           </div>
         </div>
 
-        <div className="flex flex-col items-center max-[900px]:mt-2">
+        <div className="relative flex flex-col items-center max-[900px]:mt-2">
+          {/* the city he keeps on the map, faint, behind the ID card */}
+          <div
+            className="pointer-events-none absolute inset-x-0 overflow-hidden min-[901px]:inset-x-[-8%] top-[8%] bottom-[2%] opacity-60 [mask-image:radial-gradient(ellipse_at_center,#000_35%,transparent_75%)]"
+            aria-hidden="true"
+          >
+            <LiveMap className="h-full w-full" />
+          </div>
           <HangingIdCard
+            className="relative z-10"
             ropeLength={120}
             ropeColor="#1f2430"
             accentColor={ACCENT}
