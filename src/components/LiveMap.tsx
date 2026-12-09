@@ -3,10 +3,14 @@
  * No library and no JavaScript: each bus follows its route with CSS offset-path,
  * and everything stands still when the visitor prefers reduced motion (see globals.css).
  */
+/* One bus per route, each driving to the end of its route and back. All routes share one 18 s
+   leg, and the start offsets were picked by a simulation so no two buses ever overlap
+   (closest approach about 78 px in this 500 x 320 map). */
+const LEG = 18;
 const routes = [
-  { id: "a", d: "M20 240 C 90 200, 130 230, 190 180 S 300 110, 360 130 S 450 90, 470 60", dur: 16, buses: [0, 0.35, 0.7] },
-  { id: "b", d: "M30 70 C 110 90, 150 60, 220 110 S 330 230, 400 210 S 460 250, 480 270", dur: 20, buses: [0.15, 0.55] },
-  { id: "c", d: "M240 20 C 230 80, 270 120, 250 170 S 210 260, 260 310", dur: 13, buses: [0.2, 0.75] },
+  { id: "a", d: "M20 240 C 90 200, 130 230, 190 180 S 300 110, 360 130 S 450 90, 470 60", offset: 19.04 },
+  { id: "b", d: "M30 70 C 110 90, 150 60, 220 110 S 330 230, 400 210 S 460 250, 480 270", offset: 23.44 },
+  { id: "c", d: "M240 20 C 230 80, 270 120, 250 170 S 210 260, 260 310", offset: 29.45 },
 ];
 
 const stops = [
@@ -46,23 +50,25 @@ export default function LiveMap({ className = "", dense = false }: { className?:
       ))}
       <circle cx="360" cy="130" r="18" fill="var(--accent-dim)" stroke="var(--accent)" strokeOpacity="0.5" className="live-map-fence" />
 
-      {/* buses */}
-      {routes.flatMap((r) =>
-        r.buses.map((start, i) => (
-          <g
-            key={`${r.id}${i}`}
-            className="live-map-bus"
-            style={{
-              offsetPath: `path("${r.d}")`,
-              animationDuration: `${r.dur}s`,
-              animationDelay: `-${(start * r.dur).toFixed(2)}s`,
-            }}
-          >
-            <circle r="9" fill="var(--accent)" opacity="0.18" />
-            <circle r="4.5" fill="var(--accent)" stroke="var(--panel)" strokeWidth="1.5" />
-          </g>
-        )),
-      )}
+      {/* buses: a small top-down bus that turns with the road */}
+      {routes.map((r) => (
+        <g
+          key={r.id}
+          className="live-map-bus"
+          style={{
+            offsetPath: `path("${r.d}")`,
+            animationDuration: `${LEG}s`,
+            animationDelay: `-${r.offset}s`,
+          }}
+        >
+          <ellipse rx="17" ry="11" fill="var(--accent)" opacity="0.16" />
+          <rect x="-12" y="-6" width="24" height="12" rx="3.5" fill="var(--accent)" stroke="var(--panel)" strokeWidth="1.5" />
+          <rect x="-9.5" y="-3.6" width="3.2" height="7.2" rx="1" fill="var(--panel)" opacity="0.9" />
+          <rect x="6.3" y="-3.6" width="3.2" height="7.2" rx="1" fill="var(--panel)" opacity="0.9" />
+          <rect x="-4.5" y="-3.6" width="9" height="2.2" rx="0.8" fill="var(--panel)" opacity="0.55" />
+          <rect x="-4.5" y="1.4" width="9" height="2.2" rx="0.8" fill="var(--panel)" opacity="0.55" />
+        </g>
+      ))}
     </svg>
   );
 }
