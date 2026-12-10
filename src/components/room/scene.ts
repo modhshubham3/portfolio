@@ -203,30 +203,147 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
   host.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(72, 1, 0.05, 4000);
+  // near plane 1 cm (the log depth buffer keeps far depth precise) so close-ups of small things never clip
+  const camera = new THREE.PerspectiveCamera(72, 1, 0.01, 4000);
   const controls = new OrbitControls(camera, renderer.domElement);
   {
     const h0 = window.innerWidth / window.innerHeight < 0.8 && POSES.home.portrait ? POSES.home.portrait : POSES.home;
     camera.position.copy(h0.pos); controls.target.copy(h0.look); camera.fov = h0.fov;
   }
   controls.enableDamping = true;
-  controls.enablePan = false;
-  controls.minDistance = 0.4;
+  controls.enableZoom = false;            // zoom is our own dolly along the cursor ray (dollyAt, below)
+  controls.enablePan = true;              // right-drag / two-finger drag, kept inside the room by keepInside()
+  controls.screenSpacePanning = true;
+  controls.panSpeed = 0.7;
+  controls.minDistance = 0.05;
   controls.maxDistance = 3.6;
-  controls.minPolarAngle = 0.35;
-  controls.maxPolarAngle = 1.75;
+  controls.minPolarAngle = 0.02;          // straight down onto the desk ...
+  controls.maxPolarAngle = Math.PI - 0.02; // ... and up from the floor
   controls.rotateSpeed = 0.55;
-  controls.zoomSpeed = 0.7;
-  controls.zoomToCursor = true;
-  // walk around the room with WASD or the arrow keys (the loop keeps the camera inside the walls)
+
+  /* the camera lives in the room box; its orbit point may sit on the walls and floor */
+  const CAM_BOX = new THREE.Box3(V(-2.55, 0.15, -2.0), V(2.55, 2.7, 2.0));
+  const TGT_BOX = new THREE.Box3(V(-2.78, 0.0, -2.25), V(2.78, 2.95, 2.18));
+  /** how far from o (inside box) one can go along unit d before leaving the box */
+  const boxReach = (o: THREE.Vector3, d: THREE.Vector3, b: THREE.Box3) => {
+    let t = Infinity;
+    for (const a of ["x", "y", "z"] as const) {
+      if (d[a] > 1e-9) t = Math.min(t, (b.max[a] - o[a]) / d[a]);
+      else if (d[a] < -1e-9) t = Math.min(t, (b.min[a] - o[a]) / d[a]);
+    }
+    return Math.max(0, t);
+  };
+
+  /* zoom: wheel / pinch dolly the camera along the ray under the cursor, so the point under the cursor
+     stays put and the camera can get to ~12 cm of any surface. Camera and orbit point move together, so the
+     zoom never stalls at a min distance; when it settles, the orbit point drops onto the surface in view. */
+  const NEAR_GAP = 0.12;
+  const zoomRay = new THREE.Raycaster(); zoomRay.far = 14;
+  const zoomNdc = new THREE.Vector2();
+  const zoomVel = new THREE.Vector3();        // translation still to apply (eased over a few frames)
+  let wheelAcc = 0, wheelX = 0, wheelY = 0;
+  const surfaceDist = (rc: THREE.Raycaster, root: THREE.Object3D) => {
+    for (const h of rc.intersectObject(root, true)) {
+      const o = h.object as THREE.Mesh;
+      if (!o.isMesh || !o.visible) continue;          // skips lines (the cove LED), sprites (steam)
+      const m = (Array.isArray(o.material) ? o.material[0] : o.material) as THREE.Material;
+      if (!m || m.colorWrite === false || !m.visible || (m.transparent && m.opacity < 0.3)) continue;
+      return h.distance;
+    }
+    return Infinity;
+  };
+  const setRayAt = (cx: number, cy: number) => {
+    const r = renderer.domElement.getBoundingClientRect();
+    zoomNdc.set(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
+    zoomRay.setFromCamera(zoomNdc, camera);
+  };
+  // n < 0 zooms in (wheel up / pinch out), n > 0 out; |n| ~ wheel notches
+  const dollyAt = (n: number, cx: number, cy: number) => {
+    setRayAt(cx, cy);
+    const dir = zoomRay.ray.direction.clone();
+    const from = camera.position.clone().add(zoomVel);
+    const hit = surfaceDist(zoomRay, room) - zoomVel.dot(dir);
+    let len: number;
+    if (n < 0) {
+      const gap = Math.max(0, (Number.isFinite(hit) ? hit : 3) - NEAR_GAP);
+      len = Math.min(gap, Math.max(0.012, gap * (1 - Math.pow(0.78, -n))));
+    } else {
+      len = -Math.max(0.05, Math.min(Number.isFinite(hit) ? hit : 2, 3) * (Math.pow(1 / 0.78, n) - 1));
+    }
+    if (Math.abs(len) < 1e-4) return;
+    // at a wall / the floor limit the dolly doesn't stop: it slides toward the closest spot to the target it can reach
+    const dest = from.clone().addScaledVector(dir, len);
+    if (!CAM_BOX.containsPoint(dest)) {
+      if (n < 0 && Number.isFinite(hit)) {
+        const q = from.clone().addScaledVector(dir, hit).clamp(CAM_BOX.min, CAM_BOX.max);
+        dest.copy(from).lerp(q, 1 - Math.pow(0.78, -n));
+      } else dest.clamp(CAM_BOX.min, CAM_BOX.max);
+    }
+    zoomVel.add(dest.sub(from));
+  };
+  // after a zoom: put the orbit point on whatever is in the middle of the view (the view itself doesn't move)
+  const repivot = () => {
+    setRayAt(...centerPx());
+    const dir = zoomRay.ray.direction;
+    const h = surfaceDist(zoomRay, room);
+    const dist = THREE.MathUtils.clamp(Number.isFinite(h) ? h : camera.position.distanceTo(controls.target), 0.1, Math.min(3, boxReach(camera.position, dir, TGT_BOX)));
+    controls.target.copy(camera.position).addScaledVector(dir, Math.max(0.05, dist));
+  };
+  const centerPx = (): [number, number] => { const r = renderer.domElement.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+  const onWheel = (e: WheelEvent) => {
+    e.preventDefault();
+    const k = e.deltaMode === 1 ? 1 / 3 : e.deltaMode === 2 ? 3 : 1 / 100;
+    wheelAcc += THREE.MathUtils.clamp(e.deltaY * k * (e.ctrlKey ? 3 : 1), -4, 4);   // ctrl+wheel: trackpad pinch
+    wheelX = e.clientX; wheelY = e.clientY;
+    fly = null;
+  };
+  renderer.domElement.addEventListener("wheel", onWheel, { passive: false });
+  // two-finger pinch on touch screens: the same dolly, toward the midpoint of the fingers
+  const touches = new Map<number, [number, number]>();
+  let pinchD = 0;
+  const pinchDist = () => { const [a, b] = [...touches.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
+  const onTouchDown = (e: PointerEvent) => { if (e.pointerType !== "touch") return; touches.set(e.pointerId, [e.clientX, e.clientY]); if (touches.size === 2) pinchD = pinchDist(); };
+  const onTouchMove = (e: PointerEvent) => {
+    if (e.pointerType !== "touch" || !touches.has(e.pointerId)) return;
+    touches.set(e.pointerId, [e.clientX, e.clientY]);
+    if (touches.size !== 2 || pinchD <= 0) return;
+    const d2 = pinchDist(), [a, b] = [...touches.values()];
+    wheelAcc += -Math.log(d2 / pinchD) / Math.log(1 / 0.78) * 1.6;
+    wheelX = (a[0] + b[0]) / 2; wheelY = (a[1] + b[1]) / 2; pinchD = d2; fly = null;
+  };
+  const onTouchUp = (e: PointerEvent) => { touches.delete(e.pointerId); pinchD = touches.size === 2 ? pinchDist() : 0; };
+  renderer.domElement.addEventListener("pointerdown", onTouchDown);
+  renderer.domElement.addEventListener("pointermove", onTouchMove);
+  window.addEventListener("pointerup", onTouchUp);
+  window.addEventListener("pointercancel", onTouchUp);
+  /* every frame: the camera never leaves the room. Orbiting into a wall shortens the arm instead of
+     swinging the view; the orbit point stays on the room's surfaces (not while a zoom is still easing in) */
+  const arm = new THREE.Vector3(), armO = new THREE.Vector3();
+  const keepInside = (zooming: boolean) => {
+    if (!zooming) controls.target.clamp(TGT_BOX.min, TGT_BOX.max);
+    if (CAM_BOX.containsPoint(camera.position)) return;
+    // orbit point on a wall or out past the room (mid-zoom): just hold the camera at the box
+    if (!CAM_BOX.containsPoint(controls.target)) { camera.position.clamp(CAM_BOX.min, CAM_BOX.max); return; }
+    armO.copy(controls.target);
+    arm.subVectors(camera.position, armO);
+    const L = arm.length();
+    if (L < 1e-6) { camera.position.copy(armO); return; }
+    arm.divideScalar(L);
+    camera.position.copy(armO).addScaledVector(arm, Math.max(0, Math.min(L, boxReach(armO, arm, CAM_BOX) - 1e-4)));
+  };
+
+  // walk around the room with WASD or the arrow keys, Q / E to go down and up (stops at the walls)
   const onKey = (e: KeyboardEvent) => {
     const k = e.key.toLowerCase(); const step = e.shiftKey ? 0.2 : 0.09;
     const f = new THREE.Vector3(); camera.getWorldDirection(f); f.y = 0; f.normalize();
     const r = new THREE.Vector3(-f.z, 0, f.x); const mv = new THREE.Vector3();
     if (k === "w" || k === "arrowup") mv.add(f); else if (k === "s" || k === "arrowdown") mv.sub(f);
-    else if (k === "a" || k === "arrowleft") mv.sub(r); else if (k === "d" || k === "arrowright") mv.add(r); else return;
+    else if (k === "a" || k === "arrowleft") mv.sub(r); else if (k === "d" || k === "arrowright") mv.add(r);
+    else if (k === "q" || k === "pagedown") mv.y -= 0.6; else if (k === "e" || k === "pageup") mv.y += 0.6; else return;
     if ((e.target as HTMLElement)?.closest?.("input,textarea")) return;
-    mv.multiplyScalar(step); camera.position.add(mv); controls.target.add(mv); e.preventDefault();
+    const len = mv.length() * step; mv.normalize();
+    const go = Math.min(len, boxReach(camera.position, mv, CAM_BOX));
+    mv.multiplyScalar(go); camera.position.add(mv); controls.target.add(mv); fly = null; e.preventDefault();
   };
   window.addEventListener("keydown", onKey);
 
@@ -657,9 +774,257 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
   propLoader.load("/models/props/varun-props.glb", (g) => {
     g.scene.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; o.receiveShadow = true; } });
     const d = g.scene.getObjectByName("varunDesk"), l = g.scene.getObjectByName("varunLounge");
-    if (d) deskG.add(d);
+    if (d) { deskG.add(d); addDeskDetails(d); }
     if (l) loungeG.add(l);
   });
+
+  /* close-up detail around the desk, placed by measuring the loaded desk (rays straight down onto it),
+     so nothing floats or cuts into the keyboard, monitors, lamp or notebook that are already there */
+  function addDeskDetails(src: THREE.Object3D) {
+    deskG.updateMatrixWorld(true);
+    // the GLB's steam card in the mug has lost its texture and shows as a dark shard up close (the scene has its own steam)
+    const shard = src.getObjectByName("mesh#160"); if (shard) shard.visible = false;
+    const detail = new THREE.Group(); detail.name = "deskDetail"; room.add(detail);
+    const down = new THREE.Raycaster(), DOWN = V(0, -1, 0), o3 = new THREE.Vector3();
+    const surfaceAt = (x: number, z: number, fromY: number) => {
+      down.set(o3.set(x, fromY, z), DOWN); down.far = fromY + 0.1;
+      for (const h of down.intersectObject(src, true)) {
+        const m = h.object as THREE.Mesh, mat = (Array.isArray(m.material) ? m.material[0] : m.material) as THREE.Material;
+        if (m.isMesh && m.visible && mat?.visible !== false) return h.point.y;
+      }
+      return 0; // nothing of the desk there: the floor
+    };
+    const deskBox = new THREE.Box3();
+    const top = src.getObjectByName("mesh#120");
+    if (top) deskBox.setFromObject(top); else deskBox.set(V(2.04, 0.715, -1.86), V(2.74, 0.75, 0.04));
+    const TOP = deskBox.max.y;
+    /** first free spot near (px, pz) for a w × d footprint turned by yaw, resting on height `base` (± tol).
+        Returns the centre and the height it rests on, or null when there's no room for it. */
+    const findSpot = (px: number, pz: number, w: number, d: number, yaw: number, base: number, fromY: number, tol = 0.006, R = 0.12) => {
+      const c = Math.cos(yaw), s = Math.sin(yaw);
+      const test = (cx: number, cz: number) => {
+        let y = -Infinity;
+        for (const u of [-0.5, -0.17, 0.17, 0.5]) for (const v of [-0.5, -0.17, 0.17, 0.5]) {
+          const lx = u * w, lz = v * d, h = surfaceAt(cx + lx * c + lz * s, cz - lx * s + lz * c, fromY);
+          if (h < base - 0.003 || h > base + tol) return null;
+          y = Math.max(y, h);
+        }
+        return y;
+      };
+      for (let r = 0; r <= R; r += 0.015) {
+        const n = r ? Math.ceil((2 * Math.PI * r) / 0.015) : 1;
+        for (let i = 0; i < n; i++) {
+          const a = (i / n) * Math.PI * 2, x = px + Math.cos(a) * r, z = pz + Math.sin(a) * r;
+          const y = test(x, z);
+          if (y !== null) return { x, y, z };
+        }
+      }
+      return null;
+    };
+    const tube = (pts: THREE.Vector3[], r: number, mat: THREE.Material, seg = 120) => {
+      const m = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, "catmullrom", 0.5), seg, r, 6), mat);
+      m.castShadow = true; m.receiveShadow = true; detail.add(m); return m;
+    };
+    const white = std("#f1f1ee", 0.45), cableW = std("#ecebe8", 0.5), cableK = std("#151618", 0.55);
+
+    /* phone, face up, top toward the wall, lock screen lit */
+    const phoneSpot = findSpot(2.47, -1.0, 0.16, 0.08, 0.22, TOP, 1.6);
+    let port: THREE.Vector3 | null = null;
+    if (phoneSpot) {
+      const g = new THREE.Group();
+      g.add(rbox(0.152, 0.0078, 0.072, std("#17181b", 0.25, 0.5), 0, 0.0039, 0, 0.009));                    // body (frame)
+      g.add(rbox(0.149, 0.0012, 0.069, std("#050506", 0.08, 0.2), 0, 0.0074, 0, 0.008));                    // glass
+      const lock = canvasTex(256, 544, (cx, w, h) => {
+        const gr = cx.createLinearGradient(0, 0, w, h); gr.addColorStop(0, "#1b2d5a"); gr.addColorStop(0.55, "#5a3d7a"); gr.addColorStop(1, "#f08a5d");
+        cx.fillStyle = gr; cx.fillRect(0, 0, w, h);
+        cx.fillStyle = "#000"; cx.beginPath(); cx.roundRect(w / 2 - 34, 14, 68, 18, 9); cx.fill();          // camera island
+        cx.fillStyle = "rgba(255,255,255,.92)"; cx.textAlign = "center";
+        cx.font = "600 15px system-ui, sans-serif"; cx.fillText("Thursday, 10 December", w / 2, 78);
+        cx.font = "200 76px system-ui, sans-serif"; cx.fillText("10:24", w / 2, 150);
+        const card = (y: number, app: string, msg: string, col: string) => {
+          cx.fillStyle = "rgba(255,255,255,.22)"; cx.beginPath(); cx.roundRect(14, y, w - 28, 58, 14); cx.fill();
+          cx.fillStyle = col; cx.beginPath(); cx.roundRect(24, y + 12, 22, 22, 6); cx.fill();
+          cx.textAlign = "left"; cx.fillStyle = "#fff"; cx.font = "700 12px system-ui, sans-serif"; cx.fillText(app, 54, y + 22);
+          cx.font = "400 12px system-ui, sans-serif"; cx.fillStyle = "rgba(255,255,255,.85)"; cx.fillText(msg, 54, y + 42); cx.textAlign = "center";
+        };
+        card(300, "AVLS alerts", "Bus GJ01-BT-0412 back on route 7", "#f3b31c");
+        card(366, "GitHub", "PR #482 approved: ETA fix", "#24292f");
+        card(432, "Kafka lag", "vehicle-positions: 0 behind", "#22c55e");
+        cx.fillStyle = "rgba(255,255,255,.85)"; cx.beginPath(); cx.roundRect(w / 2 - 50, h - 16, 100, 5, 3); cx.fill();
+      });
+      const scrG = new THREE.PlaneGeometry(0.0655, 0.142).rotateX(-Math.PI / 2).rotateY(-Math.PI / 2);
+      const scrM = new THREE.Mesh(scrG, new THREE.MeshBasicMaterial({ map: lock.tex, color: 0xd8d8d8 }));
+      scrM.position.y = 0.0081; g.add(scrM);
+      for (const [x, len] of [[0.03, 0.022], [-0.004, 0.012], [-0.022, 0.012]] as const)                   // side buttons
+        g.add(rbox(len, 0.003, 0.0016, std("#2a2c30", 0.3, 0.7), x, 0.004, x > 0 ? 0.0365 : -0.0365, 0.0007));
+      g.add(rbox(0.0035, 0.003, 0.009, std("#08080a", 0.6), -0.0748, 0.0039, 0, 0.0012));                    // USB-C port
+      g.position.set(phoneSpot.x, phoneSpot.y, phoneSpot.z); g.rotation.y = 0.22;
+      g.traverse((m) => { m.castShadow = true; m.receiveShadow = true; });
+      detail.add(g);
+      g.updateMatrixWorld(true);
+      port = V(-0.083, 0.0039, 0).applyMatrix4(g.matrixWorld);                                                // plug end at the bottom
+      const plugC = rbox(0.016, 0.0055, 0.011, cableW, 0, 0, 0, 0.0025); plugC.position.copy(V(-0.084, 0.0039, 0).applyMatrix4(g.matrixWorld)); plugC.rotation.y = 0.22; detail.add(plugC);
+      port = V(-0.092, 0.0039, 0).applyMatrix4(g.matrixWorld);
+    }
+
+    /* cable grommet in the desk top behind the keyboard: the phone cable goes down through it */
+    const gSpot = findSpot(2.63, -0.9, 0.07, 0.07, 0, TOP, 1.6, 0.002);
+    const gr = gSpot ?? { x: 2.63, y: TOP, z: -0.9 };
+    if (gSpot) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.026, 0.0035, 8, 40), std("#1d1e21", 0.4, 0.3));
+      ring.rotation.x = Math.PI / 2; ring.scale.z = 0.5; ring.position.set(gr.x, TOP + 0.0012, gr.z);
+      const hole = new THREE.Mesh(new THREE.CircleGeometry(0.024, 32), new THREE.MeshBasicMaterial({ color: 0x050505 }));
+      hole.rotation.x = -Math.PI / 2; hole.position.set(gr.x, TOP + 0.0006, gr.z);
+      const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, deskBox.max.y - deskBox.min.y + 0.012, 24, 1, true), std("#1d1e21", 0.5));
+      sleeve.position.set(gr.x, (deskBox.max.y + deskBox.min.y) / 2 - 0.004, gr.z);
+      detail.add(ring, hole, sleeve);
+    }
+
+    /* power strip on the floor under the desk (Indian three-pin sockets, red rocker switches) */
+    const STRIP_L = 0.36;
+    const sSpot = findSpot(2.5, -0.85, 0.075, STRIP_L + 0.02, 0, 0, deskBox.min.y - 0.01, 0.004, 0.3);
+    if (sSpot) {
+      const sx = sSpot.x, sz = sSpot.z, sy = 0;
+      detail.add(rbox(0.066, 0.042, STRIP_L, white, sx, sy + 0.021, sz, 0.012));
+      const n = 4, pitch = (STRIP_L - 0.06) / n;
+      const zAt = (i: number) => sz - STRIP_L / 2 + 0.035 + pitch * (i + 0.5);
+      const d0 = new THREE.Object3D();
+      const face = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.019, 0.019, 0.002, 28), std("#e4e4e0", 0.5), n);
+      const holes = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.0028, 0.0028, 0.0024, 10), new THREE.MeshBasicMaterial({ color: 0x0a0a0a }), n * 3);
+      const rocker = new THREE.InstancedMesh(new RoundedBoxGeometry(0.014, 0.008, 0.02, 2, 0.002), new THREE.MeshStandardMaterial({ color: 0xc41e1e, emissive: 0xff2a1a, emissiveIntensity: 0.35, roughness: 0.4 }), n + 1);
+      for (let i = 0; i < n; i++) {
+        const z = zAt(i) - 0.01;
+        d0.position.set(sx - 0.004, sy + 0.0425, z); d0.rotation.set(0, 0, 0); d0.updateMatrix(); face.setMatrixAt(i, d0.matrix);
+        // big earth pin hole on top, two small live/neutral below (toward the user)
+        [[0.008, 0], [-0.006, -0.0075], [-0.006, 0.0075]].forEach(([dx, dz], k) => {
+          d0.position.set(sx - 0.004 + dx, sy + 0.0432, z + dz); d0.scale.setScalar(k ? 1 : 1.35); d0.updateMatrix(); holes.setMatrixAt(i * 3 + k, d0.matrix); d0.scale.setScalar(1);
+        });
+        d0.position.set(sx + 0.002, sy + 0.044, z + 0.027); d0.rotation.set(0, 0, i % 3 === 2 ? -0.18 : 0.18); d0.updateMatrix(); rocker.setMatrixAt(i, d0.matrix);
+      }
+      d0.position.set(sx, sy + 0.044, sz - STRIP_L / 2 + 0.018); d0.rotation.set(0, Math.PI / 2, 0.18); d0.scale.set(1.3, 1, 1.3); d0.updateMatrix(); rocker.setMatrixAt(n, d0.matrix); // master switch
+      for (const m of [face, holes, rocker]) { m.castShadow = true; m.receiveShadow = true; detail.add(m); }
+      // plugs in sockets 0, 1, 3 (black, the PC and monitors) and the phone charger brick in socket 2
+      const plugTops: THREE.Vector3[] = [];
+      const plugs = new THREE.InstancedMesh(new RoundedBoxGeometry(0.03, 0.028, 0.034, 3, 0.006), std("#16171a", 0.5), 3);
+      [0, 1, 3].forEach((i, k) => {
+        d0.position.set(sx - 0.004, sy + 0.0425 + 0.014, zAt(i) - 0.01); d0.rotation.set(0, 0, 0); d0.scale.setScalar(1); d0.updateMatrix(); plugs.setMatrixAt(k, d0.matrix);
+        plugTops.push(V(sx + 0.006, sy + 0.064, zAt(i) - 0.01));
+      });
+      plugs.castShadow = true; detail.add(plugs);
+      const brick = rbox(0.038, 0.05, 0.042, white, sx - 0.004, sy + 0.0425 + 0.025, zAt(2) - 0.01, 0.007);
+      detail.add(brick);
+      // the brick's USB-C lead goes up through the grommet to the phone
+      if (port && gSpot) {
+        const bt = V(sx - 0.004, sy + 0.0425 + 0.05, zAt(2) - 0.01);
+        const under = deskBox.min.y - 0.02;
+        const dirP = V(-Math.cos(0.22), 0, Math.sin(0.22)), side = V(Math.sin(0.22), 0, Math.cos(0.22)), Y = TOP + 0.0018;
+        const p2 = port.clone().addScaledVector(dirP, 0.012).addScaledVector(side, 0.045).setY(Y);
+        const ge = V(gr.x - 0.022, Y, gr.z + 0.012);
+        tube([
+          port, port.clone().addScaledVector(dirP, 0.01).setY(Y), p2, p2.clone().lerp(ge, 0.5).addScaledVector(side, 0.03), ge,
+          V(gr.x - 0.004, TOP - 0.012, gr.z + 0.004), V(gr.x, under, gr.z),
+          V(gr.x + 0.03, (under + bt.y) * 0.55, (gr.z + bt.z) / 2), V(bt.x + 0.01, bt.y + 0.09, bt.z), bt,
+        ], 0.0017, cableW, 220);
+      }
+      // black leads from the plugs up to the cable run at the back of the desk
+      plugTops.slice(0, 2).forEach((p, k) => tube([p, V(p.x + 0.02, p.y + 0.06, p.z), V(2.69, 0.16 + k * 0.05, p.z + 0.04), V(2.7, 0.3, -0.9 - k * 0.12), V(2.705, 0.5 + k * 0.05, -1.0 - k * 0.15)], 0.0028, cableK, 60));
+      tube([plugTops[2], V(plugTops[2].x + 0.02, plugTops[2].y + 0.05, plugTops[2].z), V(2.7, 0.2, plugTops[2].z + 0.08), V(2.705, 0.42, plugTops[2].z + 0.1)], 0.0028, cableK, 50);
+      // the strip's own lead along the floor to the wall and up into the switchboard under the desk
+      const s0 = V(sx + 0.01, sy + 0.012, sz + STRIP_L / 2);
+      tube([s0, V(sx + 0.02, 0.006, s0.z + 0.06), V(2.74, 0.006, s0.z + 0.12), V(2.755, 0.02, -0.53), V(2.757, 0.2, -0.52), V(2.758, 0.31, -0.52)], 0.003, white, 80);
+    }
+
+    /* pen stand behind the keyboard: a sage ceramic cup with pens, a pencil and a highlighter */
+    const pSpot = findSpot(2.6, -1.06, 0.08, 0.08, 0, TOP, 1.6, 0.004);
+    if (pSpot) {
+      const cup = new THREE.Group();
+      const ceramic = new THREE.MeshStandardMaterial({ color: 0x8fa596, roughness: 0.45, side: THREE.DoubleSide });
+      const wall = new THREE.Mesh(new THREE.LatheGeometry([V(0, 0, 0), V(0.032, 0, 0), V(0.034, 0.004, 0), V(0.035, 0.1, 0), V(0.0315, 0.1, 0), V(0.0305, 0.008, 0), V(0, 0.008, 0)].map((p) => new THREE.Vector2(p.x, p.y)), 40), ceramic);
+      cup.add(wall);
+      const pens = [
+        { c: "#1d4ed8", cap: "#1e3a8a", r: 0.0045, l: 0.145, tilt: 0.14, a: 0.3, hex: false },
+        { c: "#111827", cap: "#111827", r: 0.0045, l: 0.145, tilt: 0.12, a: 1.9, hex: false },
+        { c: "#dc2626", cap: "#991b1b", r: 0.0045, l: 0.14, tilt: 0.15, a: 3.4, hex: false },
+        { c: "#f2c230", cap: "#f2c230", r: 0.0042, l: 0.17, tilt: 0.1, a: 4.6, hex: true },     // pencil
+        { c: "#facc15", cap: "#84cc16", r: 0.0075, l: 0.12, tilt: 0.1, a: 5.6, hex: false },    // highlighter
+      ];
+      const body = new THREE.InstancedMesh(new THREE.CylinderGeometry(1, 1, 1, 12).translate(0, 0.5, 0), std("#ffffff", 0.35), pens.length);
+      const caps = new THREE.InstancedMesh(new THREE.CylinderGeometry(1.12, 1.12, 1, 12).translate(0, 0.5, 0), std("#ffffff", 0.4), pens.length);
+      const clip = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), std("#c9ccd1", 0.25, 0.9), pens.length);
+      const pd = new THREE.Object3D(), q = new THREE.Quaternion(), e3 = new THREE.Euler(), col = new THREE.Color();
+      pens.forEach((p, i) => {
+        const fx = Math.cos(p.a) * 0.012, fz = Math.sin(p.a) * 0.012;
+        e3.set(Math.sin(p.a) * p.tilt, 0, -Math.cos(p.a) * p.tilt); q.setFromEuler(e3);
+        const up = V(0, 1, 0).applyQuaternion(q);
+        pd.quaternion.copy(q); pd.position.set(fx, 0.009, fz); pd.scale.set(p.r, p.l * 0.72, p.r); pd.updateMatrix(); body.setMatrixAt(i, pd.matrix); body.setColorAt(i, col.set(p.hex ? "#f2c230" : p.c));
+        pd.position.set(fx, 0.009, fz).addScaledVector(up, p.l * 0.72); pd.scale.set(p.r, p.l * 0.28, p.r); pd.updateMatrix(); caps.setMatrixAt(i, pd.matrix); caps.setColorAt(i, col.set(p.hex ? "#e9b7a5" : p.cap));
+        const side = V(Math.cos(p.a), 0, Math.sin(p.a)).multiplyScalar(p.r * 1.15);
+        pd.position.set(fx, 0.009, fz).addScaledVector(up, p.l * 0.74).add(side); pd.scale.set(p.hex ? 1e-4 : 0.0016, p.l * 0.22, 0.0035); pd.updateMatrix(); clip.setMatrixAt(i, pd.matrix);
+      });
+      for (const m of [body, caps, clip]) { m.castShadow = true; cup.add(m); }
+      cup.position.set(pSpot.x, pSpot.y, pSpot.z);
+      cup.traverse((m) => { m.castShadow = true; m.receiveShadow = true; });
+      detail.add(cup);
+    }
+
+    /* pocket notebook with an elastic band and a pen on it, front-left by the iPad */
+    const nSpot = findSpot(2.13, -1.62, 0.1, 0.148, 0.12, TOP, 1.6, 0.004, 0.15);
+    if (nSpot) {
+      const nb = new THREE.Group();
+      const cover = std("#2f4a3a", 0.75);
+      nb.add(rbox(0.098, 0.0016, 0.146, cover, 0, 0.0008, 0, 0.004), rbox(0.093, 0.0105, 0.141, std("#efe7d4", 0.9), -0.002, 0.0068, 0, 0.002), rbox(0.098, 0.0016, 0.146, cover, 0, 0.0128, 0, 0.004));
+      nb.add(rbox(0.004, 0.0153, 0.1472, std("#121212", 0.6), 0.03, 0.0068, 0, 0.0015));                      // elastic band
+      nb.add(box(0.012, 0.0004, 0.05, std("#9b1c1c", 0.7), -0.02, 0.0001, 0.088));                             // ribbon marker
+      // a pen lying across it
+      const pen = new THREE.Group();
+      pen.add(seg(V(-0.065, 0, 0), V(0.05, 0, 0), 0.0045, std("#0f172a", 0.3, 0.4)), seg(V(0.05, 0, 0), V(0.072, 0, 0), 0.0047, std("#c9ccd1", 0.25, 0.9)));
+      const tip = new THREE.Mesh(new THREE.ConeGeometry(0.0045, 0.012, 12), std("#c9ccd1", 0.25, 0.9)); tip.rotation.z = Math.PI / 2; tip.position.x = -0.071; pen.add(tip);
+      pen.add(box(0.035, 0.0016, 0.003, std("#c9ccd1", 0.25, 0.9), 0.045, 0.0052, 0));
+      pen.position.set(0.005, 0.0145 + 0.0045, -0.01); pen.rotation.y = 0.75;
+      nb.add(pen);
+      nb.position.set(nSpot.x, nSpot.y, nSpot.z); nb.rotation.y = 0.12;
+      nb.traverse((m) => { m.castShadow = true; m.receiveShadow = true; });
+      detail.add(nb);
+    }
+
+    /* sticky notes on the monitor bezels, measured from the two screen quads */
+    const noteTex = (bg: string, lines: string[], ink = "#1f2937") => canvasTex(256, 256, (cx, w, h) => {
+      cx.fillStyle = bg; cx.fillRect(0, 0, w, h);
+      const sh = cx.createLinearGradient(0, 0, 0, 40); sh.addColorStop(0, "rgba(0,0,0,.08)"); sh.addColorStop(1, "rgba(0,0,0,0)"); cx.fillStyle = sh; cx.fillRect(0, 0, w, 40);
+      cx.fillStyle = ink; cx.font = "600 34px 'Segoe Print', 'Comic Sans MS', 'Bradley Hand', cursive";
+      lines.forEach((l, i) => cx.fillText(l, 20, 80 + i * 50));
+    }).tex;
+    const noteGeo = new THREE.PlaneGeometry(0.076, 0.076, 1, 8);
+    { const p = noteGeo.attributes.position; for (let i = 0; i < p.count; i++) { const k = (0.038 - p.getY(i)) / 0.076; p.setZ(i, k > 0.3 ? Math.pow(k - 0.3, 2) * 0.03 : 0); } noteGeo.computeVertexNormals(); }
+    const stick = (meshName: string, fn: (c: THREE.Vector3, right: THREE.Vector3, up: THREE.Vector3, w: number, h: number) => [number, number, number, THREE.Texture][]) => {
+      const scr = src.getObjectByName(meshName) as THREE.Mesh | undefined;
+      if (!scr?.geometry) return;
+      const p = scr.geometry.attributes.position, pts: THREE.Vector3[] = [];
+      for (let i = 0; i < p.count; i++) pts.push(new THREE.Vector3().fromBufferAttribute(p, i).applyMatrix4(scr.matrixWorld));
+      const c = pts.reduce((a, b) => a.add(b), V(0, 0, 0)).divideScalar(pts.length);
+      const ys = pts.map((v) => v.y), h = Math.max(...ys) - Math.min(...ys);
+      const lo = pts.filter((v) => v.y < c.y), hi = pts.filter((v) => v.y >= c.y);
+      if (lo.length < 2 || hi.length < 2) return;
+      const right = lo[1].clone().sub(lo[0]); if (right.z < 0) right.negate();   // "right" as seen from the chair is +z
+      const w = right.length(); right.normalize();
+      const up = hi[0].clone().add(hi[1]).multiplyScalar(0.5).sub(lo[0].clone().add(lo[1]).multiplyScalar(0.5)).normalize();
+      const n = right.clone().cross(up).normalize(); if (n.x > 0) n.negate();          // facing the room
+      const basis = new THREE.Matrix4().makeBasis(right, up, n);
+      for (const [u, v, rot, tex] of fn(c, right, up, w, h)) {
+        const m = new THREE.Mesh(noteGeo, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85, side: THREE.DoubleSide }));
+        m.quaternion.setFromRotationMatrix(basis).multiply(new THREE.Quaternion().setFromAxisAngle(V(0, 0, 1), rot));
+        m.position.copy(c).addScaledVector(right, u).addScaledVector(up, v).addScaledVector(n, 0.007);
+        m.castShadow = true; m.receiveShadow = true; detail.add(m);
+      }
+    };
+    stick("mesh#210", (_c, _r, _u, w, h) => [
+      [-w / 2 + 0.03, -h / 2 + 0.028, 0.05, noteTex("#fde68a", ["Kafka lag", "alert < 30s", "→ ask Ravi"])],
+      [-w / 2 + 0.108, -h / 2 + 0.022, -0.04, noteTex("#fbcfe8", ["Fri: deploy", "AVLS 2.4", "✓ tests"], "#831843")],
+    ]);
+    stick("mesh#220", (_c, _r, _u, w, h) => [
+      [w / 2 - 0.034, h / 2 - 0.03, -0.06, noteTex("#bbf7d0", ["ETA fix", "PR #482", "geofence r"], "#14532d")],
+    ]);
+  }
   // the right monitor shows the live fleet map
   const liveMap = new THREE.Mesh(new THREE.PlaneGeometry(0.57, 0.32), new THREE.MeshStandardMaterial({ map: mapScreen.tex, emissiveMap: mapScreen.tex, emissive: 0xffffff, emissiveIntensity: 0.9 }));
   liveMap.position.set(2.505, 1.14, -0.66); liveMap.rotation.y = -Math.PI / 2;
@@ -822,6 +1187,7 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
     const pose = camera.aspect < 0.8 && base.portrait ? base.portrait : base;
     focused = s;
     controls.maxDistance = 3.6;
+    zoomVel.set(0, 0, 0); wheelAcc = 0;
     if (reduce) { camera.position.copy(pose.pos); controls.target.copy(pose.look); camera.fov = pose.fov; camera.updateProjectionMatrix(); return; }
     fly = { p0: camera.position.clone(), l0: controls.target.clone(), p1: pose.pos.clone(), l1: pose.look.clone(), f0: camera.fov, f1: pose.fov, t0: performance.now(), ms: 1500 };
   }
@@ -897,15 +1263,16 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
       camera.fov = fly.f0 + (fly.f1 - fly.f0) * e; camera.updateProjectionMatrix();
       if (k >= 1) fly = null;
     }
+    // zoom: one raycast per frame for whatever the wheel / pinch asked for, then ease the dolly in
+    if (wheelAcc !== 0) { dollyAt(wheelAcc, wheelX, wheelY); wheelAcc = 0; }
+    const zooming = zoomVel.lengthSq() > 0;
+    if (zooming) {
+      tmp.copy(zoomVel).multiplyScalar(reduce ? 1 : 1 - Math.exp(-frameDt * 14));
+      camera.position.add(tmp); controls.target.add(tmp); zoomVel.sub(tmp);
+      if (zoomVel.lengthSq() < 1e-8) { camera.position.add(zoomVel); controls.target.add(zoomVel); zoomVel.set(0, 0, 0); repivot(); }
+    }
     controls.update();
-    // stay inside the room (the window shot is allowed out onto the view)
-    // the camera never leaves the room, in any shot
-    camera.position.x = THREE.MathUtils.clamp(camera.position.x, -2.55, 2.55);
-    camera.position.y = THREE.MathUtils.clamp(camera.position.y, 0.4, 2.7);
-    camera.position.z = THREE.MathUtils.clamp(camera.position.z, -2.0, 2.0);
-    controls.target.x = THREE.MathUtils.clamp(controls.target.x, -2.7, 2.7);
-    controls.target.y = THREE.MathUtils.clamp(controls.target.y, 0.2, 2.8);
-    controls.target.z = THREE.MathUtils.clamp(controls.target.z, -2.25, 2.15);
+    keepInside(zooming);
 
     // he glances toward you when your cursor is on the left half, otherwise works
     // he works; open "About me" (or hover him) and the chair swivels round to face you
@@ -977,6 +1344,11 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
       el.removeEventListener("pointerdown", onDown);
       el.removeEventListener("pointerup", onUp);
       window.removeEventListener("keydown", onKey);
+      el.removeEventListener("wheel", onWheel);
+      el.removeEventListener("pointerdown", onTouchDown);
+      el.removeEventListener("pointermove", onTouchMove);
+      window.removeEventListener("pointerup", onTouchUp);
+      window.removeEventListener("pointercancel", onTouchUp);
       controls.dispose();
       scene.traverse((o) => {
         const m = o as THREE.Mesh;
