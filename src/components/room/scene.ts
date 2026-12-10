@@ -1,5 +1,13 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js";
+import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
+import { SMAAPass } from "three/examples/jsm/postprocessing/SMAAPass.js";
+import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 
 /* Shubham's room on the 7th floor, as one three.js scene, all built in code:
    a cut-away study (no front wall), his character at the desk, and Ahmedabad outside the
@@ -25,17 +33,33 @@ type Callbacks = {
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const FLOOR_DROP = 21; // 7th floor: the street is ~21 m below the room floor
 
-/* camera poses: where it flies when a spot is opened */
-const POSES: Record<Spot | "home", { pos: THREE.Vector3; look: THREE.Vector3 }> = {
-  home: { pos: V(0.9, 2.55, 5.0), look: V(-0.1, 1.0, -0.8) },
-  projects: { pos: V(0.55, 1.35, -0.25), look: V(-0.25, 1.02, -1.6) },
-  about: { pos: V(0.85, 1.32, -1.3), look: V(0, 1.12, -0.6) },
-  experience: { pos: V(-0.9, 1.6, -0.2), look: V(-2.75, 1.6, -0.95) },
-  education: { pos: V(1.0, 1.5, 0.4), look: V(2.6, 1.3, -0.6) },
-  stack: { pos: V(1.0, 1.8, -0.6), look: V(2.75, 1.85, -1.55) },
-  contact: { pos: V(-0.35, 1.25, -0.6), look: V(-0.8, 0.76, -1.35) },
-  view: { pos: V(0.4, 1.6, -1.2), look: V(0.2, -4, -60) },
+/* camera shots, taken from inside the room: position, target, fov, and a portrait variant for phones */
+type Shot = { pos: THREE.Vector3; look: THREE.Vector3; fov: number; portrait?: { pos: THREE.Vector3; look: THREE.Vector3; fov: number } };
+const POSES: Record<Spot | "home", Shot> = {
+  home: { pos: V(1.95, 1.62, 1.95), look: V(-0.55, 0.95, -1.1), fov: 72, portrait: { pos: V(1.9, 1.7, 2.0), look: V(-0.4, 0.9, -1.0), fov: 88 } },
+  projects: { pos: V(0.0, 1.35, 0.3), look: V(0.15, 1.25, 2.15), fov: 50, portrait: { pos: V(0.15, 1.35, 0.6), look: V(0.15, 1.25, 2.15), fov: 70 } },
+  about: { pos: V(0.85, 1.3, 0.85), look: V(0, 1.02, -0.5), fov: 44, portrait: { pos: V(0.9, 1.32, 1.1), look: V(0, 1.0, -0.5), fov: 62 } },
+  experience: { pos: V(-0.9, 1.6, -0.2), look: V(-2.75, 1.6, -0.95), fov: 50 },
+  education: { pos: V(0.2, 1.75, 1.0), look: V(-2.75, 1.75, 1.35), fov: 52 },
+  stack: { pos: V(1.0, 1.8, -0.6), look: V(2.75, 1.85, -1.55), fov: 48 },
+  contact: { pos: V(-0.35, 1.25, -0.6), look: V(-0.8, 0.76, -1.35), fov: 44 },
+  view: { pos: V(0.72, 1.55, -1.65), look: V(0.7, -5, -60), fov: 58, portrait: { pos: V(0.72, 1.55, -1.5), look: V(0.7, -5, -60), fov: 78 } },
 };
+
+/* quality tier from the GPU, the same idea as Varun's room: software renderers and most phones get "low" */
+function qualityTier(gl: WebGLRenderingContext | WebGL2RenderingContext): "low" | "medium" | "high" {
+  const q = new URLSearchParams(location.search).get("quality");
+  if (q === "low" || q === "medium" || q === "high") return q;
+  try {
+    const ext = gl.getExtension("WEBGL_debug_renderer_info");
+    const n = String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)).toLowerCase();
+    if (/swiftshader|llvmpipe|softpipe|software|basic render/.test(n)) return "low";
+    if ((navigator.maxTouchPoints > 1 && Math.min(screen.width, screen.height) < 900) || /android|iphone|ipad|mobile/i.test(navigator.userAgent))
+      return /apple gpu|adreno \(tm\) [78]\d\d|immortalis|mali-g7[1-9]/.test(n) ? "medium" : "low";
+    if (/nvidia|geforce|quadro|rtx|gtx|radeon rx|radeon pro|arc a\d|apple m\d (pro|max|ultra)/.test(n)) return "high";
+    return /intel/.test(n) && !/iris|arc/.test(n) ? "low" : "medium";
+  } catch { return "medium"; }
+}
 
 /* ── small helpers ──────────────────────────────────────────────────────── */
 function canvasTex(w: number, h: number, draw: (g: CanvasRenderingContext2D, w: number, h: number) => void) {
@@ -72,106 +96,6 @@ function ball(r: number, mat: THREE.Material, p: THREE.Vector3) {
   const m = new THREE.Mesh(new THREE.SphereGeometry(r, 18, 14), mat);
   m.position.copy(p); m.castShadow = true;
   return m;
-}
-
-/* ── the character, from his photo: side-swept brown hair, full dark beard,
-      light blue shirt, sunglasses in the pocket ────────────────────────── */
-function makeCharacter() {
-  const skin = std("#c99272", 0.6), hair = std("#4a2f1f", 0.8), beard = std("#271a12", 0.9);
-  const shirt = std("#d4e3f4", 0.75), trousers = std("#2b3242", 0.8), shoe = std("#1c1c1f", 0.5);
-  const dark = std("#141414", 0.3), white = std("#f6f3ee", 0.4);
-  const root = new THREE.Group();
-
-  // legs, seated
-  for (const sx of [-0.1, 0.1]) {
-    root.add(seg(V(sx, 0.52, -0.5), V(sx, 0.52, -0.92), 0.075, trousers));
-    root.add(seg(V(sx, 0.52, -0.92), V(sx, 0.09, -0.97), 0.065, trousers));
-    root.add(box(0.11, 0.07, 0.24, shoe, sx, 0.04, -1.02));
-  }
-  root.add(box(0.36, 0.16, 0.3, trousers, 0, 0.52, -0.52));
-
-  // torso, leaning a little toward the desk
-  const torso = new THREE.Group();
-  torso.position.set(0, 0.58, -0.55);
-  torso.rotation.x = -0.12;
-  const chest = new THREE.Mesh(new THREE.CapsuleGeometry(0.17, 0.3, 6, 16), shirt);
-  chest.scale.set(1.15, 1, 0.78);
-  chest.position.y = 0.25;
-  chest.castShadow = true;
-  torso.add(chest);
-  for (const sx of [-1, 1]) { // collar
-    const c = box(0.08, 0.05, 0.02, white, sx * 0.05, 0.53, -0.1);
-    c.rotation.z = sx * 0.5;
-    torso.add(c);
-  }
-  const pocket = box(0.09, 0.09, 0.01, std("#c6d7eb", 0.8), -0.08, 0.36, -0.135);
-  const shades = box(0.08, 0.03, 0.012, dark, -0.08, 0.41, -0.142);
-  torso.add(pocket, shades);
-  root.add(torso);
-
-  // head
-  const head = new THREE.Group();
-  head.position.set(0, 1.21, -0.63);
-  const skull = new THREE.Mesh(new THREE.SphereGeometry(0.115, 28, 22), skin);
-  skull.scale.set(0.95, 1.1, 1);
-  skull.castShadow = true;
-  head.add(skull);
-  head.add(seg(V(0, -0.2, 0.01), V(0, -0.08, 0), 0.05, skin));
-  const hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.121, 28, 16, 0, Math.PI * 2, 0, 1.15), hair);
-  hairCap.scale.set(0.97, 1.12, 1.03);
-  hairCap.position.y = 0.012;
-  const back = new THREE.Mesh(new THREE.SphereGeometry(0.12, 24, 16, 0, Math.PI, 0.9, 1.0), hair);
-  back.scale.set(0.97, 1.08, 1.02);
-  const quiff = new THREE.Mesh(new THREE.SphereGeometry(0.07, 16, 12), hair);
-  quiff.scale.set(1.5, 0.55, 0.9);
-  quiff.position.set(0.02, 0.115, -0.06);
-  quiff.rotation.z = -0.25;
-  const beardM = new THREE.Mesh(new THREE.SphereGeometry(0.119, 28, 18, Math.PI + 0.3, Math.PI - 0.6, 1.62, 1.2), beard);
-  beardM.scale.set(0.98, 1.12, 1.04);
-  const moustache = box(0.07, 0.014, 0.02, beard, 0, -0.035, -0.112);
-  const teeth = box(0.045, 0.012, 0.01, white, 0, -0.052, -0.117);
-  head.add(hairCap, back, quiff, beardM, moustache, teeth);
-  for (const sx of [-1, 1]) {
-    head.add(ball(0.012, dark, V(sx * 0.04, 0.018, -0.104)));
-    const brow = box(0.035, 0.008, 0.01, hair, sx * 0.041, 0.045, -0.108);
-    brow.rotation.z = sx * -0.12;
-    head.add(brow);
-    head.add(ball(0.022, skin, V(sx * 0.11, 0.0, 0.0)));
-  }
-  head.add(ball(0.016, skin, V(0, -0.005, -0.118)));
-  root.add(head);
-
-  // arms: rebuilt every frame so the hands can type or wave
-  const upper = [seg(V(0, 0, 0), V(0, 1, 0), 0.05, shirt), seg(V(0, 0, 0), V(0, 1, 0), 0.05, shirt)];
-  const fore = [seg(V(0, 0, 0), V(0, 1, 0), 0.042, shirt), seg(V(0, 0, 0), V(0, 1, 0), 0.042, shirt)];
-  const hands = [ball(0.04, skin, V(0, 0, 0)), ball(0.04, skin, V(0, 0, 0))];
-  root.add(...upper, ...fore, ...hands);
-
-  let wave = 0;
-  function update(t: number, lookYaw: number, lookPitch: number) {
-    const breathe = Math.sin(t * 1.6) * 0.006;
-    torso.scale.set(1, 1 + breathe, 1);
-    head.rotation.y += (lookYaw - head.rotation.y) * 0.06;
-    head.rotation.x += (lookPitch - head.rotation.x) * 0.06;
-    wave = Math.max(0, wave - 0.006);
-    [-1, 1].forEach((sx, i) => {
-      const shoulder = V(sx * 0.2, 1.0, -0.6);
-      let elbow: THREE.Vector3, wrist: THREE.Vector3;
-      if (sx === 1 && wave > 0) {      // right hand waves
-        const w = Math.sin(t * 9) * 0.08;
-        elbow = V(0.34, 1.12, -0.66);
-        wrist = V(0.36 + w, 1.42, -0.7);
-      } else {                         // typing
-        const tap = Math.max(0, Math.sin(t * 11 + i * 1.7)) * 0.018;
-        elbow = V(sx * 0.25, 0.84, -0.8);
-        wrist = V(sx * 0.13, 0.81 + tap, -1.1);
-      }
-      placeSeg(upper[i], shoulder, elbow);
-      placeSeg(fore[i], elbow, wrist);
-      hands[i].position.copy(wrist);
-    });
-  }
-  return { root, head, update, wave: () => { wave = 1; } };
 }
 
 /* ── screens drawn on canvases ──────────────────────────────────────────── */
@@ -268,27 +192,30 @@ function windowShader(m: THREE.MeshStandardMaterial, night: { value: number }) {
 export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const small = window.innerWidth < 760;
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance", logarithmicDepthBuffer: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, small ? 1.5 : 2));
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance", logarithmicDepthBuffer: true, stencil: false });
+  const tier = qualityTier(renderer.getContext());
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, tier === "high" ? 1.5 : 1));
+  renderer.toneMapping = THREE.NeutralToneMapping;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.domElement.style.cssText = "display:block;width:100%;height:100%;touch-action:none";
   host.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(small ? 55 : 40, 1, 0.05, 4000);
-  camera.position.copy(POSES.home.pos);
+  const camera = new THREE.PerspectiveCamera(72, 1, 0.05, 4000);
   const controls = new OrbitControls(camera, renderer.domElement);
-  controls.target.copy(POSES.home.look);
+  {
+    const h0 = window.innerWidth / window.innerHeight < 0.8 && POSES.home.portrait ? POSES.home.portrait : POSES.home;
+    camera.position.copy(h0.pos); controls.target.copy(h0.look); camera.fov = h0.fov;
+  }
   controls.enableDamping = true;
   controls.enablePan = false;
-  controls.minDistance = 0.6;
-  controls.maxDistance = 7.5;
-  controls.minPolarAngle = 0.55;
-  controls.maxPolarAngle = 1.62;
-  controls.minAzimuthAngle = -1.1;
-  controls.maxAzimuthAngle = 1.1;
+  controls.minDistance = 0.4;
+  controls.maxDistance = 3.6;
+  controls.minPolarAngle = 0.35;
+  controls.maxPolarAngle = 1.75;
+  controls.rotateSpeed = 0.55;
+  controls.zoomSpeed = 0.7;
 
   /* ── sky ── */
   const night = { value: 0 };
@@ -321,7 +248,7 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
   const sun = new THREE.DirectionalLight(0xfff0d8, 2.2);
   sun.position.set(-6, 9, -10);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.mapSize.set(tier === "high" ? 2048 : 1024, tier === "high" ? 2048 : 1024);
   Object.assign(sun.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4, near: 1, far: 40 });
   sun.shadow.bias = -0.0004;
   scene.add(hemi, sun);
@@ -381,10 +308,20 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
   const deskMat = std("#6b4a33", 0.5), metal = std("#3b3f46", 0.4, 0.6);
   room.add(box(2.0, 0.05, 0.72, deskMat, 0, 0.75, -1.4));
   for (const x of [-0.95, 0.95]) for (const z of [-1.7, -1.1]) room.add(box(0.04, 0.74, 0.04, metal, x, 0.37, z));
-  const chairMat = std("#22262c", 0.6);
-  room.add(box(0.5, 0.07, 0.48, chairMat, 0, 0.46, -0.52), box(0.48, 0.62, 0.06, chairMat, 0, 0.82, -0.26));
-  room.add(seg(V(0, 0.08, -0.5), V(0, 0.43, -0.5), 0.03, metal));
-  for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI * 2; room.add(seg(V(0, 0.08, -0.5), V(Math.cos(a) * 0.28, 0.05, -0.5 + Math.sin(a) * 0.28), 0.018, metal)); }
+  const chairMat = std("#1b1c1f", 0.55);
+  const swivel = new THREE.Group();
+  swivel.position.set(0, 0, -0.5);
+  room.add(swivel);
+  const seatTop = new THREE.Group();   // the part that turns; the star base stays put
+  swivel.add(seatTop);
+  seatTop.add(box(0.5, 0.07, 0.48, chairMat, 0, 0.436, -0.03), box(0.48, 0.66, 0.06, chairMat, 0, 0.82, 0.25));
+  for (const sx of [-1, 1]) seatTop.add(box(0.05, 0.03, 0.26, chairMat, sx * 0.27, 0.63, -0.02), seg(V(sx * 0.27, 0.45, 0.05), V(sx * 0.27, 0.62, 0.0), 0.012, metal));
+  swivel.add(seg(V(0, 0.08, 0), V(0, 0.4, 0), 0.03, metal));
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2 + Math.PI / 5;
+    swivel.add(seg(V(0, 0.09, 0), V(Math.sin(a) * 0.3, 0.06, Math.cos(a) * 0.3), 0.018, metal));
+    swivel.add(ball(0.03, std("#151516", 0.6), V(Math.sin(a) * 0.31, 0.03, Math.cos(a) * 0.31)));
+  }
 
   // monitor with the live map, laptop with code, keyboard, mouse, mug, lamp, phone
   const mapScreen = makeMapScreen(), codeScreen = makeCodeScreen();
@@ -517,8 +454,152 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
   }
 
   // the character
-  const me = makeCharacter();
-  room.add(me.root);
+  const avatar = new THREE.Group();
+  seatTop.add(avatar);
+  const loader = new GLTFLoader();
+  loader.setMeshoptDecoder(MeshoptDecoder);
+  loader.load("/models/shubham-seated.glb", (g) => {
+    g.scene.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      if (m.name.endsWith("_shadow")) { m.material = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }); m.castShadow = true; return; }
+      const mat = m.material as THREE.MeshStandardMaterial;
+      mat.side = THREE.DoubleSide; mat.metalness = 0; mat.envMapIntensity = 0.8;
+      mat.roughness = m.name.includes("shirt") ? 0.85 : 1;
+      [mat.map, mat.normalMap, mat.roughnessMap].forEach((t) => t && (t.anisotropy = tier === "high" ? 8 : 4));
+      m.receiveShadow = true;
+    });
+    avatar.add(g.scene);
+  });
+
+
+  /* ── closing the room: front wall with his living-room TV unit, two-level false ceiling,
+        neon sign, certificate wall, photo prints, coffee steam, soft contact shadows ── */
+  room.add(box(5.84, 3, 0.12, wallMat, 0, 1.5, 2.26));
+  // ceiling: a lower border with a curved cove (warm LED strip) and recessed downlights, as in his photos
+  room.add(box(5.84, 0.1, 4.6, gypsum, 0, 3.05, 0));
+  const cove = new THREE.Mesh(new THREE.TorusGeometry(1, 0.012, 6, 96), new THREE.MeshStandardMaterial({ color: 0xfff1d6, emissive: 0xffd9a0, emissiveIntensity: 1.6 }));
+  cove.scale.set(1.9, 1.35, 1); cove.rotation.x = Math.PI / 2; cove.position.set(0, 2.84, 0.1);
+  room.add(cove, box(5.84, 0.16, 0.5, gypsum, 0, 2.92, 2.0));
+  const downMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff3e0, emissiveIntensity: 1.2 });
+  for (const [x, z] of [[-1.8, -1.0], [1.8, -1.0], [-1.8, 1.3], [1.8, 1.3], [0, 1.9]] as const) {
+    const dl = new THREE.Mesh(new THREE.CircleGeometry(0.06, 20), downMat);
+    dl.rotation.x = Math.PI / 2; dl.position.set(x, 2.83, z);
+    room.add(dl);
+  }
+  const ceilingLight = new THREE.PointLight(0xfff1dc, 0.8, 7, 1.6);
+  ceilingLight.position.set(0, 2.6, 0.4);
+  room.add(ceilingLight);
+
+  // TV unit from his living room: fluted brown panel, floating white console with V handles, TV
+  const fluteTex = canvasTex(256, 256, (g, w, h) => {
+    g.fillStyle = "#5a4433"; g.fillRect(0, 0, w, h);
+    for (let x = 0; x < w; x += 16) { const gr = g.createLinearGradient(x, 0, x + 16, 0); gr.addColorStop(0, "#3f2f24"); gr.addColorStop(0.5, "#7a5d46"); gr.addColorStop(1, "#3f2f24"); g.fillStyle = gr; g.fillRect(x, 0, 16, h); }
+  });
+  fluteTex.tex.wrapS = fluteTex.tex.wrapT = THREE.RepeatWrapping; fluteTex.tex.repeat.set(6, 3);
+  const flutePanel = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.5, 0.04), new THREE.MeshStandardMaterial({ map: fluteTex.tex, roughness: 0.7 }));
+  flutePanel.position.set(0.15, 1.3, 2.18);
+  room.add(flutePanel);
+  const consoleMat = std("#f4f2ee", 0.3);
+  room.add(box(1.8, 0.32, 0.42, consoleMat, 0.15, 0.55, 1.98), box(1.84, 0.03, 0.46, std("#4a4038", 0.5), 0.15, 0.725, 1.98));
+  for (const x of [-0.4, 0.7]) { const hnd = box(0.12, 0.012, 0.02, std("#111"), x, 0.55, 1.765); hnd.rotation.z = 0.0; room.add(hnd); }
+  const tvScreen = canvasTex(1280, 720, () => {});
+  const tv = new THREE.Group();
+  tv.add(box(1.36, 0.79, 0.04, std("#0b0b0c", 0.3), 0, 0, 0));
+  const tvFace = new THREE.Mesh(new THREE.PlaneGeometry(1.32, 0.75), new THREE.MeshStandardMaterial({ map: tvScreen.tex, emissiveMap: tvScreen.tex, emissive: 0xffffff, emissiveIntensity: 0.9 }));
+  tvFace.position.z = -0.021; tvFace.rotation.y = Math.PI;
+  tv.add(tvFace);
+  tv.position.set(0.15, 1.35, 2.13);
+  room.add(tv);
+  const tvSlides = [
+    ["AVLS", "Live tracking for ~700 buses", "#f3b31c"],
+    ["GPS ingestion", "~6M packets a day through Kafka", "#38bdf8"],
+    ["Panic alerts", "From the bus to the control room in seconds", "#ef4444"],
+    ["OPRS", "Passenger revenue and ticketing", "#a78bfa"],
+  ];
+  function drawTv(t: number) {
+    const g = tvScreen.g, c = tvScreen.c, i = Math.floor(t / 4) % tvSlides.length, [ti, sub, col] = tvSlides[i];
+    const gr = g.createLinearGradient(0, 0, c.width, c.height); gr.addColorStop(0, "#0b1220"); gr.addColorStop(1, "#16233d");
+    g.fillStyle = gr; g.fillRect(0, 0, c.width, c.height);
+    g.fillStyle = col; g.fillRect(80, 220, 12, 260);
+    g.fillStyle = "#94a3b8"; g.font = "600 34px system-ui, sans-serif"; g.fillText(`Project ${i + 1} / ${tvSlides.length}`, 120, 250);
+    g.fillStyle = "#fff"; g.font = "800 110px system-ui, sans-serif"; g.fillText(ti, 116, 370);
+    g.fillStyle = "#cbd5e1"; g.font = "500 44px system-ui, sans-serif"; g.fillText(sub, 120, 450);
+    g.fillStyle = "rgba(255,255,255,.15)"; g.fillRect(120, 600, 1040, 6);
+    g.fillStyle = col; g.fillRect(120, 600, 1040 * ((t % 4) / 4), 6);
+    tvScreen.tex.needsUpdate = true;
+  }
+
+  // neon sign on the fluted panel, above the TV
+  const neon = canvasTex(1024, 256, (g, w, h) => {
+    g.clearRect(0, 0, w, h);
+    g.font = "600 150px 'Segoe Script', 'Brush Script MT', cursive"; g.textAlign = "center"; g.textBaseline = "middle";
+    g.shadowColor = "#ffb347"; g.shadowBlur = 30; g.fillStyle = "#ffe2b0"; g.fillText("{ shubham }", w / 2, h / 2);
+  });
+  const neonM = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.35), new THREE.MeshBasicMaterial({ map: neon.tex, transparent: true, toneMapped: false, color: new THREE.Color(2.2, 1.6, 1.0) }));
+  neonM.position.set(0.15, 2.22, 2.15); neonM.rotation.y = Math.PI;
+  room.add(neonM);
+  const neonLight = new THREE.PointLight(0xffb060, 0.9, 3, 2);
+  neonLight.position.set(0.15, 2.2, 1.9);
+  room.add(neonLight);
+
+  // certificate wall above the bed: B.E. and Diploma, plus his photo and the view from the balcony
+  function certificate(title: string, school: string, line: string) {
+    return canvasTex(800, 600, (g, w, h) => {
+      g.fillStyle = "#fbf7ee"; g.fillRect(0, 0, w, h);
+      g.strokeStyle = "#b08d57"; g.lineWidth = 14; g.strokeRect(24, 24, w - 48, h - 48);
+      g.lineWidth = 3; g.strokeRect(46, 46, w - 92, h - 92);
+      g.textAlign = "center"; g.fillStyle = "#3b2f2f";
+      g.font = "700 34px Georgia, serif"; g.fillText(school, w / 2, 150);
+      g.font = "italic 26px Georgia, serif"; g.fillText("This is to certify that", w / 2, 230);
+      g.font = "700 46px Georgia, serif"; g.fillText("Shubham Modh", w / 2, 300);
+      g.font = "26px Georgia, serif"; g.fillText("has been awarded the degree of", w / 2, 360);
+      g.font = "700 32px Georgia, serif"; g.fillText(title, w / 2, 420);
+      g.font = "24px Georgia, serif"; g.fillText(line, w / 2, 470);
+      g.fillStyle = "#b08d57"; g.beginPath(); g.arc(w - 150, h - 130, 40, 0, Math.PI * 2); g.fill();
+    }).tex;
+  }
+  const frameMatDark = std("#2a2522", 0.5);
+  const certs = new THREE.Group();
+  const certDefs: [THREE.Texture, number, number][] = [
+    [certificate("Bachelor of Engineering", "Vishwakarma Government Engineering College", "Computer Engineering · CGPA 8.12 · 2024"), 1.0, 0.0],
+    [certificate("Diploma in Engineering", "Ganpat University, Mehsana", "Computer Engineering · CGPA 9.48 · 2021"), 1.75, 0.0],
+  ];
+  certDefs.forEach(([tx, z]) => {
+    const f = new THREE.Group();
+    f.add(box(0.03, 0.5, 0.64, frameMatDark, 0, 0, 0));
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(0.58, 0.44), new THREE.MeshStandardMaterial({ map: tx, roughness: 0.6 }));
+    face.position.x = 0.017; face.rotation.y = Math.PI / 2;
+    f.add(face);
+    f.position.set(-2.77, 1.75, z);
+    certs.add(f);
+  });
+  room.add(certs);
+  const texLoader = new THREE.TextureLoader();
+  for (const [src, z, y, w, hgt] of [["/shubham.jpg", 0.3, 1.95, 0.3, 0.42]] as const) {
+    const t2 = texLoader.load(src); t2.colorSpace = THREE.SRGBColorSpace;
+    const pf = new THREE.Group();
+    pf.add(box(0.03, hgt + 0.06, w + 0.06, std("#f2efe9", 0.5), 0, 0, 0));
+    const ph = new THREE.Mesh(new THREE.PlaneGeometry(w, hgt), new THREE.MeshStandardMaterial({ map: t2, roughness: 0.5 }));
+    ph.position.x = 0.017; ph.rotation.y = Math.PI / 2;
+    pf.add(ph); pf.position.set(-2.77, y, z);
+    room.add(pf);
+  }
+
+  // steam from the mug
+  const steamTex = canvasTex(64, 64, (g) => { const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, "rgba(255,255,255,.55)"); r.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = r; g.fillRect(0, 0, 64, 64); });
+  const steam = Array.from({ length: 6 }, (_, i) => {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: steamTex.tex, transparent: true, depthWrite: false, opacity: 0 }));
+    sp.scale.setScalar(0.05); sp.userData.o = i / 6; room.add(sp); return sp;
+  });
+
+  // soft contact shadows under the furniture
+  const blob = canvasTex(128, 128, (g) => { const r = g.createRadialGradient(64, 64, 0, 64, 64, 64); r.addColorStop(0, "rgba(0,0,0,.45)"); r.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = r; g.fillRect(0, 0, 128, 128); });
+  for (const [x, z, sx, sz] of [[0, -0.5, 0.9, 0.9], [0, -1.4, 2.2, 0.9], [-1.82, 1.35, 2.2, 1.9], [2.5, 0.25, 0.9, 2.3], [0.15, 1.98, 2.0, 0.6], [2.35, -1.8, 0.5, 0.5]] as const) {
+    const sh = new THREE.Mesh(new THREE.PlaneGeometry(sx, sz), new THREE.MeshBasicMaterial({ map: blob.tex, transparent: true, depthWrite: false }));
+    sh.rotation.x = -Math.PI / 2; sh.position.set(x, 0.013, z);
+    room.add(sh);
+  }
 
   /* ── outside, from his balcony photos: a road below, open green land with trees,
         then a row of 10 to 15 storey residential towers, more towers behind ── */
@@ -591,10 +672,11 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
 
   /* ── hotspots ── */
   const spots: { spot: Spot; obj: THREE.Object3D; at: THREE.Vector3 }[] = [
+    { spot: "projects", obj: tv, at: V(0.15, 1.85, 2.1) },
     { spot: "projects", obj: monitor, at: V(-0.25, 1.5, -1.62) },
-    { spot: "about", obj: me.root, at: V(0, 1.45, -0.62) },
+    { spot: "about", obj: swivel, at: V(0, 1.55, -0.75) },
     { spot: "experience", obj: whiteboard, at: V(-2.75, 2.15, -0.95) },
-    { spot: "education", obj: shelf, at: V(2.45, 2.3, -0.68) },
+    { spot: "education", obj: certs, at: V(-2.72, 2.1, 1.35) },
     { spot: "stack", obj: posterM, at: V(2.75, 2.3, -1.55) },
     { spot: "contact", obj: phone, at: V(-0.8, 0.86, -1.3) },
     { spot: "view", obj: glass, at: V(1.4, 2.35, -2.15) },
@@ -626,7 +708,7 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
   const onUp = (e: PointerEvent) => {
     if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;
     const s = pick(e.clientX, e.clientY);
-    if (s) { if (s === "about") me.wave(); cb.onPick(s); }
+    if (s) cb.onPick(s);
   };
   el.addEventListener("pointermove", onMove);
   el.addEventListener("pointerdown", onDown);
@@ -634,15 +716,15 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
 
   /* ── camera flights ── */
   let focused: Spot | null = null;
-  let fly: { p0: THREE.Vector3; l0: THREE.Vector3; p1: THREE.Vector3; l1: THREE.Vector3; t0: number; ms: number } | null = null;
+  let fly: { p0: THREE.Vector3; l0: THREE.Vector3; p1: THREE.Vector3; l1: THREE.Vector3; f0: number; f1: number; t0: number; ms: number } | null = null;
   const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
   function focus(s: Spot | null) {
-    const pose = POSES[s ?? "home"];
-    if (s === "view") { controls.maxPolarAngle = 1.75; controls.minAzimuthAngle = -Infinity; controls.maxAzimuthAngle = Infinity; }
-    else { controls.maxPolarAngle = 1.62; controls.minAzimuthAngle = -1.1; controls.maxAzimuthAngle = 1.1; }
+    const base = POSES[s ?? "home"];
+    const pose = camera.aspect < 0.8 && base.portrait ? base.portrait : base;
     focused = s;
-    if (reduce) { camera.position.copy(pose.pos); controls.target.copy(pose.look); return; }
-    fly = { p0: camera.position.clone(), l0: controls.target.clone(), p1: pose.pos.clone(), l1: pose.look.clone(), t0: performance.now(), ms: 1500 };
+    controls.maxDistance = s === "view" ? 70 : 3.6;
+    if (reduce) { camera.position.copy(pose.pos); controls.target.copy(pose.look); camera.fov = pose.fov; camera.updateProjectionMatrix(); return; }
+    fly = { p0: camera.position.clone(), l0: controls.target.clone(), p1: pose.pos.clone(), l1: pose.look.clone(), f0: camera.fov, f1: pose.fov, t0: performance.now(), ms: 1500 };
   }
   controls.addEventListener("start", () => { fly = null; });
 
@@ -668,13 +750,31 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
     busLights.forEach((b) => (b.visible = m !== "day"));
   }
 
+  /* ── post-processing by quality tier: AO on high, bloom on medium+, SMAA when there's no MSAA ── */
+  let composer: EffectComposer | null = null;
+  if (tier !== "low" || new URLSearchParams(location.search).get("fx") === "1") {
+    composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: tier === "high" ? 4 : 0 }));
+    composer.addPass(new RenderPass(scene, camera));
+    if (tier === "high") {
+      const ao = new GTAOPass(scene, camera, 1, 1);
+      ao.updateGtaoMaterial({ radius: 0.35, distanceExponent: 1.2, thickness: 1, scale: 1 });
+      ao.blendIntensity = 0.85;
+      composer.addPass(ao);
+    }
+    composer.addPass(new UnrealBloomPass(new THREE.Vector2(256, 256), 0.35, 0.4, 0.92));
+    composer.addPass(new OutputPass());
+    if (tier !== "high") composer.addPass(new SMAAPass());
+  }
+
   /* ── loop ── */
   const resize = () => {
     const w = host.clientWidth, h = host.clientHeight;
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
-    camera.fov = camera.aspect < 0.8 ? 58 : 40;
+    const shot = POSES[focused ?? "home"];
+    camera.fov = camera.aspect < 0.8 && shot.portrait ? shot.portrait.fov : shot.fov;
     camera.updateProjectionMatrix();
+    composer?.setSize(w, h);
   };
   const ro = new ResizeObserver(resize);
   ro.observe(host);
@@ -691,18 +791,34 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
       const k = Math.min(1, (performance.now() - fly.t0) / fly.ms), e = ease(k);
       camera.position.lerpVectors(fly.p0, fly.p1, e);
       controls.target.lerpVectors(fly.l0, fly.l1, e);
+      camera.fov = fly.f0 + (fly.f1 - fly.f0) * e; camera.updateProjectionMatrix();
       if (k >= 1) fly = null;
     }
     controls.update();
+    // stay inside the room (the window shot is allowed out onto the view)
+    if (focused !== "view") {
+      camera.position.x = THREE.MathUtils.clamp(camera.position.x, -2.6, 2.6);
+      camera.position.y = THREE.MathUtils.clamp(camera.position.y, 0.35, 2.62);
+      camera.position.z = THREE.MathUtils.clamp(camera.position.z, -1.95, 2.05);
+    }
 
     // he glances toward you when your cursor is on the left half, otherwise works
-    const dx = camera.position.x - me.head.position.x, dz = camera.position.z - me.head.position.z;
-    const towardYou = THREE.MathUtils.clamp(Math.atan2(-dx, -dz), -1.25, 1.25);
-    const glance = !reduce && t % 9 > 7.2;
-    const atYou = focused === "about" || hovered === "about" || glance;
-    me.update(reduce ? 0 : t, atYou ? towardYou : -0.05 + mouseX * 0.08, atYou ? 0.05 : 0.12);
+    // he works; open "About me" (or hover him) and the chair swivels round to face you
+    const dx = camera.position.x - swivel.position.x, dz = camera.position.z - swivel.position.z;
+    const wrapped = Math.atan2(-dx, -dz);
+    const atYou = focused === "about" || hovered === "about";
+    const goal = atYou ? wrapped : Math.sin(t * 0.35) * 0.05 + mouseX * 0.03;
+    const diff = Math.atan2(Math.sin(goal - seatTop.rotation.y), Math.cos(goal - seatTop.rotation.y));
+    seatTop.rotation.y += diff * (reduce ? 1 : 0.05);
+    avatar.scale.set(1, 1 + (reduce ? 0 : Math.sin(t * 1.6) * 0.004), 1);
 
-    if (t - lastScreen > 0.1) { mapScreen.draw(t); codeScreen.draw(t); lastScreen = t; }
+    if (t - lastScreen > 0.1) { mapScreen.draw(t); codeScreen.draw(t); drawTv(t); lastScreen = t; }
+    steam.forEach((sp) => {
+      const k = ((t * 0.25 + sp.userData.o) % 1);
+      sp.position.set(0.85 + Math.sin(t * 2 + sp.userData.o * 6) * 0.01, 0.9 + k * 0.22, -1.2);
+      sp.scale.setScalar(0.04 + k * 0.08);
+      (sp.material as THREE.SpriteMaterial).opacity = reduce ? 0 : Math.sin(k * Math.PI) * 0.35;
+    });
     const now = new Date();
     const ist = new Date(now.getTime() + (now.getTimezoneOffset() + 330) * 60000);
     minP.rotation.z = -(ist.getMinutes() / 60) * Math.PI * 2;
@@ -727,16 +843,18 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
       cars.instanceMatrix.needsUpdate = true;
     }
 
+    const placed = new Set<Spot>();
     for (const s of spots) {
       const m = cb.markers[s.spot];
-      if (!m) continue;
+      if (!m || placed.has(s.spot)) continue;
       tmp.copy(s.at).project(camera);
       const vis = tmp.z < 1 && Math.abs(tmp.x) < 1 && Math.abs(tmp.y) < 1 && !fly;
+      if (vis) placed.add(s.spot);
       m.style.opacity = vis ? "1" : "0";
       m.style.pointerEvents = vis ? "auto" : "none";
       if (vis) m.style.transform = `translate(${((tmp.x + 1) / 2) * host.clientWidth}px, ${((1 - tmp.y) / 2) * host.clientHeight}px) translate(-50%, -50%)`;
     }
-    renderer.render(scene, camera);
+    if (composer) composer.render(); else renderer.render(scene, camera);
   };
   setMood("day");
   loop();
