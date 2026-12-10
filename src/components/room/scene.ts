@@ -660,16 +660,64 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
     if (d) deskG.add(d);
     if (l) loungeG.add(l);
   });
-  // the right monitor shows the live fleet map
-  const liveMap = new THREE.Mesh(new THREE.PlaneGeometry(0.57, 0.32), new THREE.MeshStandardMaterial({ map: mapScreen.tex, emissiveMap: mapScreen.tex, emissive: 0xffffff, emissiveIntensity: 0.9 }));
-  liveMap.position.set(2.505, 1.14, -0.66); liveMap.rotation.y = -Math.PI / 2;
-  room.add(liveMap);
+  /* his stack on Varun's desk: a quad laid exactly over a surface of the desk group, in the group's own
+     coordinates (Varun's room), lifted a few mm off it along its normal; corners are top-left, top-right,
+     bottom-left, bottom-right as measured from the exported desk */
+  const overlay = (c: [number, number, number][], mat: THREE.Material, lift = 0.003) => {
+    const [tl, tr, bl, br] = c.map((p) => V(...p));
+    const n = tr.clone().sub(tl).cross(tl.clone().sub(bl)).normalize().multiplyScalar(lift);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute([tl, tr, bl, br].flatMap((p) => p.clone().add(n).toArray()), 3));
+    geo.setAttribute("uv", new THREE.Float32BufferAttribute([0, 1, 1, 1, 0, 0, 1, 0], 2));
+    geo.setIndex([0, 2, 1, 2, 3, 1]);
+    geo.computeVertexNormals();
+    const m = new THREE.Mesh(geo, mat);
+    deskG.add(m);
+    return m;
+  };
+  const screenMat = (tex: THREE.Texture) => new THREE.MeshStandardMaterial({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0.9, roughness: 0.4 });
+  // the right monitor shows the live fleet map, the left one his C# code (both screens are angled inwards)
+  overlay([[-1.8757, 1.306, -2.1909], [-1.2845, 1.306, -2.1076], [-1.8757, 0.97, -2.1909], [-1.2845, 0.97, -2.1076]], screenMat(mapScreen.tex));
+  overlay([[-2.4695, 1.269, -2.0939], [-1.9502, 1.269, -2.2046], [-2.4695, 0.97, -2.0939], [-1.9502, 0.97, -2.2046]], screenMat(codeScreen.tex));
+  // the toolkit board above the desk: his stack instead of Varun's design tools
+  const STACK: [string, string, string, string?][] = [
+    ["C#", "C#", "#7b3fa0"], [".NET", ".NET", "#512bd4"], ["ASP", "ASP.NET Core", "#3d2a8c"], ["NG", "Angular", "#dd0031"], ["TS", "TypeScript", "#3178c6"],
+    ["PG", "PostgreSQL", "#336791"], ["Kafka", "Kafka", "#f2f2f2", "#111"], ["Redis", "Redis", "#dc382d"], ["Docker", "Docker", "#2496ed"],
+    ["Git", "Git", "#f05032"], ["Linux", "Linux", "#fcc624", "#111"], ["T38", "Tile38", "#14a39a"], ["SR", "SignalR", "#0b6fb8"],
+  ];
+  const toolkit = canvasTex(1024, 622, (g, w, h) => {
+    g.fillStyle = "#2b2b2d"; g.fillRect(0, 0, w, h);
+    g.fillStyle = "rgba(255,255,255,.035)"; for (let y = 6; y < h; y += 12) for (let x = 6; x < w; x += 12) g.fillRect(x, y, 2, 2);
+    for (const [x, y] of [[22, 22], [w - 22, 22]]) { g.fillStyle = "#8d8f93"; g.beginPath(); g.arc(x, y, 11, 0, Math.PI * 2); g.fill(); g.fillStyle = "#444"; g.beginPath(); g.arc(x, y, 5, 0, Math.PI * 2); g.fill(); }
+    g.fillStyle = "#c62f2f"; g.fillRect(w / 2 - 80, 26, 160, 30);
+    g.fillStyle = "#fff"; g.font = "700 18px system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("MY STACK", w / 2, 42);
+    const rows = [STACK.slice(0, 5), STACK.slice(5, 9), STACK.slice(9)], tile = 104, gap = 190;
+    rows.forEach((row, r) => row.forEach(([short, name, bg, fg], i) => {
+      const cx = w / 2 + (i - (row.length - 1) / 2) * gap, cy = 140 + r * 176;
+      g.save(); g.shadowColor = "rgba(0,0,0,.45)"; g.shadowBlur = 10; g.shadowOffsetY = 4;
+      g.fillStyle = bg; g.beginPath(); g.roundRect(cx - tile / 2, cy - tile / 2, tile, tile, 22); g.fill(); g.restore();
+      g.strokeStyle = "rgba(255,255,255,.85)"; g.lineWidth = 4; g.beginPath(); g.roundRect(cx - tile / 2, cy - tile / 2, tile, tile, 22); g.stroke();
+      g.fillStyle = fg ?? "#fff"; g.font = `800 ${short.length > 4 ? 26 : short.length > 2 ? 34 : 44}px system-ui, sans-serif`; g.fillText(short, cx, cy + 2);
+      g.fillStyle = "#e5e7eb"; g.font = "600 22px system-ui, sans-serif"; g.fillText(name, cx, cy + tile / 2 + 24);
+    }));
+  });
+  overlay([[-2.0097, 1.9198, -2.3556], [-1.3428, 1.9198, -2.3556], [-2.0097, 1.5152, -2.3556], [-1.3428, 1.5152, -2.3556]], new THREE.MeshStandardMaterial({ map: toolkit.tex, roughness: 0.6 }), 0.002);
+
+  /* Varun's acoustic guitar (shared with permission), leaning on the front wall between the TV console and the
+     wood column, next to the sofa. The GLB is centred on the point where its head touches the wall (+x), face to -x. */
+  const guitar = new THREE.Group();
+  guitar.position.set(1.31, 0, 2.155); guitar.rotation.y = -Math.PI / 2;   // lean toward +z, face the room
+  room.add(guitar);
+  propLoader.load("/models/props/varun-guitar.glb", (g) => {
+    g.scene.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    guitar.add(g.scene);
+  });
 
   /* steam from the mug, soft contact shadows under the furniture */
   const steamTex = canvasTex(64, 64, (g) => { const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, "rgba(255,255,255,.55)"); r.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = r; g.fillRect(0, 0, 64, 64); });
   const steam = Array.from({ length: 6 }, (_, i) => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: steamTex.tex, transparent: true, depthWrite: false, opacity: 0 })); sp.scale.setScalar(0.05); sp.userData.o = i / 6; room.add(sp); return sp; });
   const blob = canvasTex(128, 128, (g) => { const r = g.createRadialGradient(64, 64, 0, 64, 64, 64); r.addColorStop(0, "rgba(0,0,0,.42)"); r.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = r; g.fillRect(0, 0, 128, 128); });
-  for (const [x, z, sx, sz] of [[1.72, -0.95, 0.9, 0.9], [2.5, -0.9, 0.9, 2.3], [-2.5, -0.78, 0.9, 2.7], [0.2, 1.97, 2.0, 0.6], [-1.95, -1.85, 0.7, 0.7], [-0.95, 1.95, 0.6, 0.6]] as const) {
+  for (const [x, z, sx, sz] of [[1.72, -0.95, 0.9, 0.9], [2.5, -0.9, 0.9, 2.3], [-2.5, -0.78, 0.9, 2.7], [0.2, 1.97, 2.0, 0.6], [-1.95, -1.85, 0.7, 0.7], [-0.95, 1.95, 0.6, 0.6], [1.31, 1.97, 0.5, 0.42]] as const) {
     const sh = new THREE.Mesh(new THREE.PlaneGeometry(sx, sz), new THREE.MeshBasicMaterial({ map: blob.tex, transparent: true, depthWrite: false }));
     sh.rotation.x = -Math.PI / 2; sh.position.set(x, 0.013, z); room.add(sh);
   }
