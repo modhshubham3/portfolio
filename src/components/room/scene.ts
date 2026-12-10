@@ -44,7 +44,7 @@ const POSES: Record<Spot | "home", Shot> = {
   education: { pos: V(0.7, 1.6, 1.0), look: V(2.78, 1.6, 1.1), fov: 52 },
   stack: { pos: V(1.6, 1.6, 0.55), look: V(2.2, 1.7, 2.15), fov: 48 },
   contact: { pos: V(1.7, 1.25, -0.2), look: V(2.38, 0.8, -0.45), fov: 44 },
-  view: { pos: V(-0.8, 1.5, -0.9), look: V(-0.7, 1.25, -2.2), fov: 62, portrait: { pos: V(-0.8, 1.5, -0.7), look: V(-0.7, 1.2, -2.2), fov: 80 } },
+  view: { pos: V(0.0, 1.5, -0.7), look: V(0.0, 1.25, -2.2), fov: 62, portrait: { pos: V(0.0, 1.5, -0.5), look: V(0.0, 1.2, -2.2), fov: 80 } },
 };
 
 /* quality tier from the GPU, the same idea as Varun's room: software renderers and most phones get "low" */
@@ -321,6 +321,19 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
   room.add(glass);
   room.add(rbox(0.03, 0.22, 0.03, steel, -0.5, 1.1, -2.22, 0.008), rbox(0.03, 0.22, 0.03, steel, 0.5, 1.1, -2.22, 0.008));   // sliding pulls
 
+  /* beige pleated curtains drawn to both sides of the window */
+  {
+    const cg = new THREE.PlaneGeometry(0.95, 2.62, 48, 1);
+    const cp = cg.attributes.position;
+    for (let i = 0; i < cp.count; i++) cp.setZ(i, Math.sin(cp.getX(i) * 52) * 0.035);
+    cg.computeVertexNormals();
+    const cm = new THREE.MeshStandardMaterial({ color: 0xd9cdb8, roughness: 0.95, side: THREE.DoubleSide });
+    for (const x of [-1.5, 1.5]) {
+      const c = new THREE.Mesh(cg, cm); c.position.set(x, 1.37, -2.08); c.castShadow = true; c.receiveShadow = true; room.add(c);
+    }
+    room.add(box(3.9, 0.04, 0.06, steel, 0, 2.7, -2.08));
+  }
+
   /* balcony: tiled slab, glass railing in a dark frame with steel bars, terracotta and grey side walls, bird net */
   room.add(box(5.8, 0.18, 1.5, std("#d9cfc0", 0.4), 0, -0.09, -3.0));
   room.add(box(0.25, 3.0, 1.5, std("#b4653c", 0.8), -2.95, 1.5, -3.0), box(0.25, 3.0, 1.5, std("#9e9b94", 0.9), 2.95, 1.5, -3.0));
@@ -410,7 +423,7 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
   /* right wall: the study unit (white wall cabinets, sage niche shelf with a curved end, desk) */
   const SX = 2.8;
   const study = new THREE.Group();
-  const deskTop = rbox(0.6, 0.04, 2.0, laminateW, SX - 0.3, 0.75, -0.9, 0.01);
+  const deskTop = rbox(0.6, 0.05, 2.0, std("#a9b8ad", 0.4), SX - 0.3, 0.75, -0.9, 0.024);
   study.add(deskTop, box(0.02, 0.04, 2.0, sage, SX - 0.6, 0.75, -0.9));
   study.add(rbox(0.56, 0.73, 0.03, laminateW, SX - 0.3, 0.365, 0.08, 0.006));            // end panel
   study.add(rbox(0.54, 0.6, 0.45, laminateW, SX - 0.3, 0.42, -1.6, 0.008));            // drawer pedestal
@@ -619,8 +632,8 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
     g.add(body, soil); g.position.set(x, y, z); room.add(g);
     return V(x, y + h * 0.86, z);
   };
-  placeProp("pachira_aquatica_01", pot(-1.95, 0, -1.85, 0.2, 0.38, "#e9e6e1"), 1.15);
-  placeProp("potted_plant_02", V(-0.95, 0, 1.95), 0.9);
+  placeProp("pachira_aquatica_01", pot(-1.0, 0, 1.95, 0.2, 0.38, "#e9e6e1"), 1.15);
+  placeProp("potted_plant_02", V(2.4, 0, 1.95), 0.9);
   placeProp("calathea_orbifolia_01", pot(2.62, 0.77, 0.0, 0.09, 0.14, "#f2efea"), 0.26);
   placeProp("desk_lamp_arm_01", V(2.55, 0.77, -1.6), 0.5, -Math.PI / 2);
   placeProp("ceramic_vase_02", V(0.85, 0.7, 1.98), 0.28);
@@ -656,6 +669,11 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
 
   /* ── outside, from his balcony photos: a road below, open green land with trees,
         then a row of 10 to 15 storey residential towers, more towers behind ── */
+  // night: his own photo from the balcony (field, road, towers) as the view, like Varun's Dwarka window
+  const nightTex = new THREE.TextureLoader().load("/models/view-night.webp"); nightTex.colorSpace = THREE.SRGBColorSpace;
+  const nightView = new THREE.Mesh(new THREE.PlaneGeometry(96, 72), new THREE.MeshBasicMaterial({ map: nightTex, fog: false, toneMapped: false }));
+  nightView.position.set(-0.4, 4, -48); nightView.visible = false;
+  scene.add(nightView);
   const city = new THREE.Group();
   city.position.y = -FLOOR_DROP - 0.18;
   scene.add(city);
@@ -796,7 +814,8 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
     renderer.toneMappingExposure = k.exp;
     night.value = k.night;
     lampBase = k.lamp;
-    stars.visible = m === "night";
+    stars.visible = false;
+    nightView.visible = m === "night"; city.visible = m !== "night"; sky.visible = m !== "night";
     sunDisc.visible = m !== "night";
     (sunDisc.material as THREE.MeshBasicMaterial).color.set(m === "sunset" ? "#ffb070" : "#fff1c8");
     sunDisc.position.set(m === "sunset" ? -700 : -500, m === "sunset" ? 60 : 240, -2100);
