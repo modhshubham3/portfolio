@@ -343,3 +343,23 @@
 @keyframes ink-spread {
   to { --ink-r: 160vmax; }
 }
+
+/* the "3D room" call to action: a slow light sweep around the border */
+.room-cta {
+  position: relative;
+  isolation: isolate;
+  background: linear-gradient(var(--panel), var(--panel)) padding-box,
+    conic-gradient(from var(--room-a, 0deg), #7c3aed, #2f9bf5, #3fe0a0, #f3b31c, #7c3aed) border-box;
+  border: 2px solid transparent;
+  box-shadow: 0 0 0 0 rgba(124, 58, 237, 0.4), 0 8px 30px -8px rgba(109, 59, 245, 0.45);
+}
+@property --room-a { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+@media (prefers-reduced-motion: no-preference) {
+  .room-cta { animation: room-spin 4s linear infinite, room-pulse 2.6s ease-out infinite; }
+}
+@keyframes room-spin { to { --room-a: 360deg; } }
+@keyframes room-pulse {
+  0% { box-shadow: 0 0 0 0 rgba(124, 58, 237, 0.4), 0 8px 30px -8px rgba(109, 59, 245, 0.45); }
+  70% { box-shadow: 0 0 0 12px rgba(124, 58, 237, 0), 0 8px 30px -8px rgba(109, 59, 245, 0.45); }
+  100% { box-shadow: 0 0 0 0 rgba(124, 58, 237, 0), 0 8px 30px -8px rgba(109, 59, 245, 0.45); }
+}

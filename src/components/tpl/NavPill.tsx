@@ -1,5 +1,6 @@
 import MobileMenu from "../MobileMenu";
 import ThemeToggle from "../ThemeToggle";
+import TrackedLink from "../TrackedLink";
 
 const links = [
   { no: "01", href: "#home", label: "Home" },
@@ -45,6 +46,14 @@ export default function NavPill() {
         </ul>
 
         <div className="ml-auto flex items-center gap-2 min-[881px]:ml-0">
+          <TrackedLink
+            event="room_open"
+            where="nav"
+            href="/room/"
+            className="room-cta inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-[7px] text-[13.5px] font-semibold text-ink no-underline max-[520px]:hidden"
+          >
+            3D room <span aria-hidden="true">✦</span>
+          </TrackedLink>
           <MobileMenu sections={links} />
           <ThemeToggle />
         </div>
