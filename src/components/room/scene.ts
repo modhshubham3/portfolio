@@ -44,7 +44,7 @@ const POSES: Record<Spot | "home", Shot> = {
   education: { pos: V(0.7, 1.6, 1.0), look: V(2.78, 1.6, 1.1), fov: 52 },
   stack: { pos: V(1.6, 1.6, 0.55), look: V(2.2, 1.7, 2.15), fov: 48 },
   contact: { pos: V(1.7, 1.25, -0.2), look: V(2.38, 0.8, -0.45), fov: 44 },
-  view: { pos: V(-0.9, 1.55, -1.75), look: V(-0.6, -5, -60), fov: 58, portrait: { pos: V(-0.9, 1.55, -1.6), look: V(-0.6, -5, -60), fov: 78 } },
+  view: { pos: V(-0.8, 1.5, -0.9), look: V(-0.7, 1.25, -2.2), fov: 62, portrait: { pos: V(-0.8, 1.5, -0.7), look: V(-0.7, 1.2, -2.2), fov: 80 } },
 };
 
 /* quality tier from the GPU, the same idea as Varun's room: software renderers and most phones get "low" */
@@ -609,12 +609,22 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
       room.add(o);
     });
   };
-  placeProp("pachira_aquatica_01", V(-1.95, 0, -1.85), 1.45);
+  // a tapered ceramic pot with soil; the plant is placed on the soil
+  const pot = (x: number, y: number, z: number, r: number, h: number, color: string) => {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.LatheGeometry([new THREE.Vector2(0, 0), new THREE.Vector2(r * 0.72, 0), new THREE.Vector2(r, h * 0.92), new THREE.Vector2(r * 1.04, h), new THREE.Vector2(r * 0.94, h), new THREE.Vector2(r * 0.9, h * 0.9)], 40), std(color, 0.55));
+    body.castShadow = true; body.receiveShadow = true;
+    const soil = new THREE.Mesh(new THREE.CircleGeometry(r * 0.9, 32), std("#3b2a1e", 1));
+    soil.rotation.x = -Math.PI / 2; soil.position.y = h * 0.86;
+    g.add(body, soil); g.position.set(x, y, z); room.add(g);
+    return V(x, y + h * 0.86, z);
+  };
+  placeProp("pachira_aquatica_01", pot(-1.95, 0, -1.85, 0.2, 0.38, "#e9e6e1"), 1.15);
   placeProp("potted_plant_02", V(-0.95, 0, 1.95), 0.9);
-  placeProp("calathea_orbifolia_01", V(2.5, 0.77, 0.0), 0.35);
+  placeProp("calathea_orbifolia_01", pot(2.62, 0.77, 0.0, 0.09, 0.14, "#f2efea"), 0.26);
   placeProp("desk_lamp_arm_01", V(2.55, 0.77, -1.6), 0.5, -Math.PI / 2);
   placeProp("ceramic_vase_02", V(0.85, 0.7, 1.98), 0.28);
-  placeProp("fern_02", V(-2.5, 1.33, 0.27), 0.25);
+  placeProp("fern_02", pot(2.55, 0, -1.95, 0.14, 0.26, "#b4653c"), 0.55);
 
   /* steam from the mug, soft contact shadows under the furniture */
   const steamTex = canvasTex(64, 64, (g) => { const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, "rgba(255,255,255,.55)"); r.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = r; g.fillRect(0, 0, 64, 64); });
@@ -765,7 +775,7 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
     const base = POSES[s ?? "home"];
     const pose = camera.aspect < 0.8 && base.portrait ? base.portrait : base;
     focused = s;
-    controls.maxDistance = s === "view" ? 70 : 3.6;
+    controls.maxDistance = 3.6;
     if (reduce) { camera.position.copy(pose.pos); controls.target.copy(pose.look); camera.fov = pose.fov; camera.updateProjectionMatrix(); return; }
     fly = { p0: camera.position.clone(), l0: controls.target.clone(), p1: pose.pos.clone(), l1: pose.look.clone(), f0: camera.fov, f1: pose.fov, t0: performance.now(), ms: 1500 };
   }
@@ -840,11 +850,13 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
     }
     controls.update();
     // stay inside the room (the window shot is allowed out onto the view)
-    if (focused !== "view") {
-      camera.position.x = THREE.MathUtils.clamp(camera.position.x, -2.6, 2.6);
-      camera.position.y = THREE.MathUtils.clamp(camera.position.y, 0.35, 2.62);
-      camera.position.z = THREE.MathUtils.clamp(camera.position.z, -1.95, 2.05);
-    }
+    // the camera never leaves the room, in any shot
+    camera.position.x = THREE.MathUtils.clamp(camera.position.x, -2.55, 2.55);
+    camera.position.y = THREE.MathUtils.clamp(camera.position.y, 0.4, 2.7);
+    camera.position.z = THREE.MathUtils.clamp(camera.position.z, -2.0, 2.0);
+    controls.target.x = THREE.MathUtils.clamp(controls.target.x, -2.7, 2.7);
+    controls.target.y = THREE.MathUtils.clamp(controls.target.y, 0.2, 2.8);
+    controls.target.z = THREE.MathUtils.clamp(controls.target.z, -2.25, 2.15);
 
     // he glances toward you when your cursor is on the left half, otherwise works
     // he works; open "About me" (or hover him) and the chair swivels round to face you
