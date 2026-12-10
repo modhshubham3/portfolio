@@ -76,6 +76,31 @@ export default function HeroTemplate() {
             </TrackedLink>
           </div>
 
+          <TrackedLink
+            event="room_open"
+            where="hero"
+            href="/room/"
+            className="room-cta group mt-6 inline-flex max-w-full items-center gap-3.5 rounded-2xl px-5 py-3.5 text-ink no-underline transition-transform duration-200 hover:-translate-y-0.5"
+          >
+            <span aria-hidden="true" className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-[#7c3aed] to-[#2f9bf5] text-[22px]">
+              🧑‍💻
+            </span>
+            <span className="flex min-w-0 flex-col text-left">
+              <span className="flex flex-wrap items-center justify-start gap-2 text-left text-[16.5px] font-bold">
+                Step into my 3D room
+                <span className="rounded-full bg-gradient-to-r from-[#7c3aed] to-[#2f9bf5] px-2 py-[1px] font-mono text-[10.5px] font-bold uppercase tracking-wider text-white">
+                  New
+                </span>
+              </span>
+              <span className="text-[13.5px] text-muted">
+                My desk on the 7th floor in Ahmedabad. Walk around, zoom in, click to explore.
+              </span>
+            </span>
+            <span aria-hidden="true" className="ml-1 text-[20px] text-[#6d3bf5] transition-transform duration-200 group-hover:translate-x-1">
+              →
+            </span>
+          </TrackedLink>
+
           <ul className="mt-8 flex flex-wrap gap-x-7 gap-y-2 text-[14px] text-muted">
             <li>
               <strong className="text-ink">~700</strong> buses live-tracked

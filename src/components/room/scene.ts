@@ -1220,19 +1220,21 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
   const busLights: THREE.Mesh[] = [];
 
   /* ── hotspots ── */
-  const spots: { spot: Spot; obj: THREE.Object3D; at: THREE.Vector3 }[] = [
+  /* big areas you explore up close (the desk, the lounge, the window) open their section only from the
+     marker, so a click while zooming around never flies the camera away; small objects stay clickable */
+  const spots: { spot: Spot; obj: THREE.Object3D; at: THREE.Vector3; markerOnly?: boolean }[] = [
     { spot: "projects", obj: tv, at: V(0.2, 1.9, 2.1) },
-    { spot: "projects", obj: deskG, at: V(2.5, 1.55, -0.95) },
+    { spot: "projects", obj: deskG, at: V(2.5, 1.55, -0.95), markerOnly: true },
     { spot: "about", obj: swivel, at: V(1.72, 1.55, -0.95) },
     { spot: "experience", obj: whiteboard, at: V(-1.65, 2.0, 2.15) },
     { spot: "education", obj: certs, at: V(2.74, 2.1, 1.1) },
     { spot: "stack", obj: posterM, at: V(2.2, 2.25, 2.15) },
-    { spot: "contact", obj: loungeG, at: V(0.4, 0.75, 0.25) },
-    { spot: "view", obj: glass, at: V(-1.0, 2.2, -2.2) },
+    { spot: "contact", obj: loungeG, at: V(0.4, 0.75, 0.25), markerOnly: true },
+    { spot: "view", obj: glass, at: V(-1.0, 2.2, -2.2), markerOnly: true },
   ];
   const ray = new THREE.Raycaster();
   const ndc = new THREE.Vector2(9, 9);
-  const pickables = spots.map((s) => s.obj);
+  const pickables = spots.filter((s) => !s.markerOnly).map((s) => s.obj);
   const spotOf = (o: THREE.Object3D | null): Spot | null => {
     while (o) { const s = spots.find((x) => x.obj === o); if (s) return s.spot; o = o.parent; }
     return null;
@@ -1257,7 +1259,11 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
   const onUp = (e: PointerEvent) => {
     if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;
     const s = pick(e.clientX, e.clientY);
-    if (s) cb.onPick(s);
+    if (!s) return;
+    // only if nothing else is in front of it (e.g. clicking the desk must not open the TV behind it)
+    const first = ray.intersectObject(room, true).find((h) => h.object.visible && (h.object as THREE.Mesh).isMesh);
+    const sp = first ? spots.find((x) => { let o: THREE.Object3D | null = first.object; while (o) { if (o === x.obj) return true; o = o.parent; } return false; }) : null;
+    if (sp && !sp.markerOnly) cb.onPick(sp.spot);
   };
   el.addEventListener("pointermove", onMove);
   el.addEventListener("pointerdown", onDown);

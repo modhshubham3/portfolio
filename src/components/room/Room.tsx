@@ -223,7 +223,7 @@ export default function Room() {
               <button key={m} onClick={() => pickMood(m)} aria-pressed={mood === m} className={`rounded-full px-3 py-1.5 text-[12px] font-semibold capitalize transition-colors ${mood === m ? "bg-amber-300 text-black" : "text-white/75 hover:text-white"}`}>{m}</button>
             ))}
           </div>
-          <Link href="/" className="rounded-full border border-white/15 bg-black/50 px-3.5 py-2 text-[12px] font-semibold backdrop-blur-md hover:bg-white/10">Text version →</Link>
+          <Link href="/" className="rounded-full border border-amber-300/70 bg-amber-300 px-3.5 py-2 text-[12px] font-bold text-black shadow-[0_0_18px_rgba(252,211,77,.45)] hover:brightness-110">← Classic portfolio</Link>
         </div>
       </header>
 
