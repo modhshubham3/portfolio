@@ -696,9 +696,11 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
   /* ── outside, from his balcony photos: a road below, open green land with trees,
         then a row of 10 to 15 storey residential towers, more towers behind ── */
   // night: his own photo from the balcony (field, road, towers) as the view, like Varun's Dwarka window
-  const nightTex = new THREE.TextureLoader().load("/models/view-night.webp"); nightTex.colorSpace = THREE.SRGBColorSpace;
-  const nightView = new THREE.Mesh(new THREE.PlaneGeometry(96, 72), new THREE.MeshBasicMaterial({ map: nightTex, fog: false, toneMapped: false }));
-  nightView.position.set(-0.4, 4, -48); nightView.visible = false;
+  const viewTex = (f: string) => { const t = new THREE.TextureLoader().load(f); t.colorSpace = THREE.SRGBColorSpace; return t; };
+  const nightTex = viewTex("/models/view-night.webp");
+  const VIEW_TEX: Record<Mood, THREE.Texture> = { day: viewTex("/models/view-day.webp"), sunset: viewTex("/models/view-sunset.webp"), night: nightTex };
+  const nightView = new THREE.Mesh(new THREE.PlaneGeometry(150, 112), new THREE.MeshBasicMaterial({ map: nightTex, fog: false, toneMapped: false }));
+  nightView.position.set(-0.4, -8, -62); nightView.visible = false;
   scene.add(nightView);
   const city = new THREE.Group();
   city.position.y = -FLOOR_DROP - 0.18;
@@ -841,7 +843,9 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
     night.value = k.night;
     lampBase = k.lamp;
     stars.visible = false;
-    nightView.visible = m === "night"; city.visible = m !== "night"; sky.visible = m !== "night";
+    // his own balcony photos for every time of day: day and sunset from his daytime photo, night from his night photo
+    (nightView.material as THREE.MeshBasicMaterial).map = VIEW_TEX[m]; (nightView.material as THREE.MeshBasicMaterial).needsUpdate = true;
+    nightView.visible = true; city.visible = false; sky.visible = false;
     sunDisc.visible = m !== "night";
     (sunDisc.material as THREE.MeshBasicMaterial).color.set(m === "sunset" ? "#ffb070" : "#fff1c8");
     sunDisc.position.set(m === "sunset" ? -700 : -500, m === "sunset" ? 60 : 240, -2100);
