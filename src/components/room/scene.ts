@@ -38,7 +38,7 @@ const FLOOR_DROP = 21; // 7th floor: the street is ~21 m below the room floor
 /* camera shots, taken from inside the room: position, target, fov, and a portrait variant for phones */
 type Shot = { pos: THREE.Vector3; look: THREE.Vector3; fov: number; portrait?: { pos: THREE.Vector3; look: THREE.Vector3; fov: number } };
 const POSES: Record<Spot | "home", Shot> = {
-  home: { pos: V(1.05, 1.72, 2.0), look: V(-0.45, 0.98, -1.1), fov: 78, portrait: { pos: V(1.2, 1.75, 2.0), look: V(-0.2, 0.95, -1.0), fov: 92 } },
+  home: { pos: V(1.05, 1.72, 2.0), look: V(-0.45, 0.98, -1.1), fov: 78, portrait: { pos: V(-1.0, 1.75, 1.95), look: V(1.15, 0.95, -1.2), fov: 88 } },
   projects: { pos: V(1.75, 1.5, 0.15), look: V(2.6, 1.15, -0.95), fov: 55, portrait: { pos: V(1.5, 1.5, 0.4), look: V(2.6, 1.15, -0.95), fov: 76 } },
   about: { pos: V(0.62, 1.3, -0.05), look: V(1.72, 1.05, -0.95), fov: 44, portrait: { pos: V(0.5, 1.33, 0.1), look: V(1.72, 1.02, -0.95), fov: 62 } },
   experience: { pos: V(-1.5, 1.5, 0.75), look: V(-1.65, 1.5, 2.15), fov: 50 },
