@@ -38,12 +38,12 @@ const FLOOR_DROP = 21; // 7th floor: the street is ~21 m below the room floor
 type Shot = { pos: THREE.Vector3; look: THREE.Vector3; fov: number; portrait?: { pos: THREE.Vector3; look: THREE.Vector3; fov: number } };
 const POSES: Record<Spot | "home", Shot> = {
   home: { pos: V(1.05, 1.72, 2.0), look: V(-0.45, 0.98, -1.1), fov: 78, portrait: { pos: V(1.2, 1.75, 2.0), look: V(-0.2, 0.95, -1.0), fov: 92 } },
-  projects: { pos: V(0.2, 1.42, 0.05), look: V(0.2, 1.38, 2.15), fov: 50, portrait: { pos: V(0.2, 1.42, 0.3), look: V(0.2, 1.38, 2.15), fov: 72 } },
+  projects: { pos: V(1.75, 1.5, 0.15), look: V(2.6, 1.15, -0.95), fov: 55, portrait: { pos: V(1.5, 1.5, 0.4), look: V(2.6, 1.15, -0.95), fov: 76 } },
   about: { pos: V(0.62, 1.3, -0.05), look: V(1.72, 1.05, -0.95), fov: 44, portrait: { pos: V(0.5, 1.33, 0.1), look: V(1.72, 1.02, -0.95), fov: 62 } },
   experience: { pos: V(-1.5, 1.5, 0.75), look: V(-1.65, 1.5, 2.15), fov: 50 },
   education: { pos: V(0.7, 1.6, 1.0), look: V(2.78, 1.6, 1.1), fov: 52 },
   stack: { pos: V(1.6, 1.6, 0.55), look: V(2.2, 1.7, 2.15), fov: 48 },
-  contact: { pos: V(1.7, 1.25, -0.2), look: V(2.38, 0.8, -0.45), fov: 44 },
+  contact: { pos: V(0.9, 1.45, 1.5), look: V(0.45, 0.45, 0.2), fov: 50 },
   view: { pos: V(0.0, 1.5, -0.7), look: V(0.0, 1.25, -2.2), fov: 62, portrait: { pos: V(0.0, 1.5, -0.5), look: V(0.0, 1.2, -2.2), fov: 80 } },
 };
 
@@ -217,6 +217,18 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
   controls.maxPolarAngle = 1.75;
   controls.rotateSpeed = 0.55;
   controls.zoomSpeed = 0.7;
+  controls.zoomToCursor = true;
+  // walk around the room with WASD or the arrow keys (the loop keeps the camera inside the walls)
+  const onKey = (e: KeyboardEvent) => {
+    const k = e.key.toLowerCase(); const step = e.shiftKey ? 0.2 : 0.09;
+    const f = new THREE.Vector3(); camera.getWorldDirection(f); f.y = 0; f.normalize();
+    const r = new THREE.Vector3(-f.z, 0, f.x); const mv = new THREE.Vector3();
+    if (k === "w" || k === "arrowup") mv.add(f); else if (k === "s" || k === "arrowdown") mv.sub(f);
+    else if (k === "a" || k === "arrowleft") mv.sub(r); else if (k === "d" || k === "arrowright") mv.add(r); else return;
+    if ((e.target as HTMLElement)?.closest?.("input,textarea")) return;
+    mv.multiplyScalar(step); camera.position.add(mv); controls.target.add(mv); e.preventDefault();
+  };
+  window.addEventListener("keydown", onKey);
 
   /* ── sky ── */
   const night = { value: 0 };
@@ -438,7 +450,7 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
   study.add(rbox(0.38, 1.18, 1.9, sage, SX - 0.19, 2.2, -0.95, 0.01));
   for (const z of [-1.42, -0.48]) { study.add(rbox(0.025, 0.7, 0.9, laminateW, SX - 0.39, 2.0, z, 0.006)); study.add(chevron(SX - 0.41, 1.72, z + (z < -1 ? 0.3 : -0.3), -Math.PI / 2)); }
   study.add(rbox(0.025, 0.36, 1.84, laminateW, SX - 0.39, 2.6, -0.95, 0.006));
-  room.add(study);
+  // replaced by Varun's desk setup (desk, two monitors, PC tower, cabling, pegboard), loaded below
   room.add(switchboard(2.79, 0.95, 0.35, -Math.PI / 2, 4));
   // the AC above the wardrobe side, near the window
   room.add(rbox(0.25, 0.3, 1.0, std("#f7f7f5", 0.35), -2.62, 2.62, -1.4, 0.04), box(0.02, 0.02, 0.9, std("#d0d0cc", 0.4), -2.49, 2.5, -1.4));
@@ -451,7 +463,7 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
   scr.position.z = 0.017;
   monitor.add(scr, box(0.05, 0.22, 0.05, metal, 0, -0.32, -0.03), rbox(0.24, 0.02, 0.16, metal, 0, -0.42, -0.02, 0.008));
   monitor.position.set(2.58, 1.2, -0.95); monitor.rotation.y = -Math.PI / 2;
-  room.add(monitor);
+
   const laptop = new THREE.Group();
   laptop.add(rbox(0.36, 0.015, 0.25, std("#9aa3ad", 0.3, 0.7), 0, 0, 0, 0.006));
   const lid = new THREE.Group(); lid.position.set(0, 0.008, -0.125); lid.rotation.x = -0.25;
@@ -459,16 +471,15 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
   const lscr = new THREE.Mesh(new THREE.PlaneGeometry(0.33, 0.21), new THREE.MeshStandardMaterial({ map: codeScreen.tex, emissiveMap: codeScreen.tex, emissive: 0xffffff, emissiveIntensity: 0.85 }));
   lscr.position.set(0, 0.12, 0.007); lid.add(lscr); laptop.add(lid);
   laptop.position.set(2.48, 0.785, -0.25); laptop.rotation.y = -Math.PI / 2 - 0.35;
-  room.add(laptop);
-  room.add(rbox(0.14, 0.02, 0.44, std("#1d1f24", 0.5), 2.28, 0.782, -0.95, 0.006), rbox(0.1, 0.02, 0.06, std("#1d1f24", 0.5), 2.28, 0.782, -0.6, 0.01));
+
   const mug = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.035, 0.1, 18), std("#f3b31c", 0.5));
   mug.position.set(2.42, 0.82, -1.45); mug.castShadow = true;
-  room.add(mug);
+
   const phone = rbox(0.15, 0.012, 0.075, std("#101114", 0.3), 2.35, 0.778, -0.45, 0.01);
   phone.rotation.y = 0.3;
   const phoneGlow = new THREE.Mesh(new THREE.PlaneGeometry(0.135, 0.065), new THREE.MeshBasicMaterial({ color: 0x4f8cff }));
   phoneGlow.rotation.x = -Math.PI / 2; phoneGlow.rotation.z = 0.3; phoneGlow.position.set(2.35, 0.786, -0.45);
-  room.add(phone, phoneGlow);
+
   // soft key light on his face for the "About me" shot (the desk lamp sits behind his head from there)
   const faceLight = new THREE.PointLight(0xfff4e6, 0, 3.2, 1.5);
   faceLight.position.set(0.75, 1.55, -0.45);
@@ -633,11 +644,26 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
     return V(x, y + h * 0.86, z);
   };
   placeProp("pachira_aquatica_01", pot(-1.0, 0, 1.95, 0.2, 0.38, "#e9e6e1"), 1.15);
-  placeProp("potted_plant_02", V(2.4, 0, 1.95), 0.9);
-  placeProp("calathea_orbifolia_01", pot(2.62, 0.77, 0.0, 0.09, 0.14, "#f2efea"), 0.26);
-  placeProp("desk_lamp_arm_01", V(2.55, 0.77, -1.6), 0.5, -Math.PI / 2);
   placeProp("ceramic_vase_02", V(0.85, 0.7, 1.98), 0.28);
-  placeProp("fern_02", pot(2.55, 0, -1.95, 0.14, 0.26, "#b4653c"), 0.55);
+  placeProp("fern_02", pot(-2.45, 0, 1.98, 0.14, 0.26, "#b4653c"), 0.55);
+
+  /* Varun's desk setup and lounge (shared with permission), extracted from his room and placed in this one:
+     desk with drawers, two monitors, PC tower with RGB, cable runs, pegboard, toolkit board, lamp, iPad, mug, notebook;
+     sofa with cushions and throw, round coffee table, bean bags, round rug */
+  const deskG = new THREE.Group(), loungeG = new THREE.Group();
+  deskG.rotation.y = -Math.PI / 2; deskG.position.set(0.37, 0, 0.92);
+  loungeG.position.set(0, 0, -0.12);
+  room.add(deskG, loungeG);
+  propLoader.load("/models/props/varun-props.glb", (g) => {
+    g.scene.traverse((o) => { if ((o as THREE.Mesh).isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    const d = g.scene.getObjectByName("varunDesk"), l = g.scene.getObjectByName("varunLounge");
+    if (d) deskG.add(d);
+    if (l) loungeG.add(l);
+  });
+  // the right monitor shows the live fleet map
+  const liveMap = new THREE.Mesh(new THREE.PlaneGeometry(0.57, 0.32), new THREE.MeshStandardMaterial({ map: mapScreen.tex, emissiveMap: mapScreen.tex, emissive: 0xffffff, emissiveIntensity: 0.9 }));
+  liveMap.position.set(2.505, 1.14, -0.66); liveMap.rotation.y = -Math.PI / 2;
+  room.add(liveMap);
 
   /* steam from the mug, soft contact shadows under the furniture */
   const steamTex = canvasTex(64, 64, (g) => { const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, "rgba(255,255,255,.55)"); r.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = r; g.fillRect(0, 0, 64, 64); });
@@ -744,12 +770,12 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
   /* ── hotspots ── */
   const spots: { spot: Spot; obj: THREE.Object3D; at: THREE.Vector3 }[] = [
     { spot: "projects", obj: tv, at: V(0.2, 1.9, 2.1) },
-    { spot: "projects", obj: monitor, at: V(2.58, 1.55, -0.95) },
+    { spot: "projects", obj: deskG, at: V(2.5, 1.55, -0.95) },
     { spot: "about", obj: swivel, at: V(1.72, 1.55, -0.95) },
     { spot: "experience", obj: whiteboard, at: V(-1.65, 2.0, 2.15) },
     { spot: "education", obj: certs, at: V(2.74, 2.1, 1.1) },
     { spot: "stack", obj: posterM, at: V(2.2, 2.25, 2.15) },
-    { spot: "contact", obj: phone, at: V(2.35, 0.9, -0.45) },
+    { spot: "contact", obj: loungeG, at: V(0.4, 0.75, 0.25) },
     { spot: "view", obj: glass, at: V(-1.0, 2.2, -2.2) },
   ];
   const ray = new THREE.Raycaster();
@@ -893,7 +919,7 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
     if (t - lastScreen > 0.1) { mapScreen.draw(t); codeScreen.draw(t); drawTv(t); lastScreen = t; }
     steam.forEach((sp) => {
       const k = ((t * 0.25 + sp.userData.o) % 1);
-      sp.position.set(2.42 + Math.sin(t * 2 + sp.userData.o * 6) * 0.01, 0.9 + k * 0.22, -1.45);
+      sp.position.set(2.18 + Math.sin(t * 2 + sp.userData.o * 6) * 0.01, 0.88 + k * 0.22, -1.32);
       sp.scale.setScalar(0.04 + k * 0.08);
       (sp.material as THREE.SpriteMaterial).opacity = reduce ? 0 : Math.sin(k * Math.PI) * 0.35;
     });
@@ -946,6 +972,7 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
       el.removeEventListener("pointermove", onMove);
       el.removeEventListener("pointerdown", onDown);
       el.removeEventListener("pointerup", onUp);
+      window.removeEventListener("keydown", onKey);
       controls.dispose();
       scene.traverse((o) => {
         const m = o as THREE.Mesh;
