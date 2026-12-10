@@ -39,7 +39,7 @@ type Shot = { pos: THREE.Vector3; look: THREE.Vector3; fov: number; portrait?: {
 const POSES: Record<Spot | "home", Shot> = {
   home: { pos: V(1.05, 1.72, 2.0), look: V(-0.45, 0.98, -1.1), fov: 78, portrait: { pos: V(1.2, 1.75, 2.0), look: V(-0.2, 0.95, -1.0), fov: 92 } },
   projects: { pos: V(0.2, 1.42, 0.05), look: V(0.2, 1.38, 2.15), fov: 50, portrait: { pos: V(0.2, 1.42, 0.3), look: V(0.2, 1.38, 2.15), fov: 72 } },
-  about: { pos: V(0.55, 1.32, -0.35), look: V(1.72, 1.02, -0.95), fov: 46, portrait: { pos: V(0.4, 1.35, -0.2), look: V(1.72, 1.0, -0.95), fov: 64 } },
+  about: { pos: V(0.62, 1.3, -0.05), look: V(1.72, 1.05, -0.95), fov: 44, portrait: { pos: V(0.5, 1.33, 0.1), look: V(1.72, 1.02, -0.95), fov: 62 } },
   experience: { pos: V(-1.5, 1.5, 0.75), look: V(-1.65, 1.5, 2.15), fov: 50 },
   education: { pos: V(0.7, 1.6, 1.0), look: V(2.78, 1.6, 1.1), fov: 52 },
   stack: { pos: V(1.6, 1.6, 0.55), look: V(2.2, 1.7, 2.15), fov: 48 },
@@ -456,6 +456,10 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
   const phoneGlow = new THREE.Mesh(new THREE.PlaneGeometry(0.135, 0.065), new THREE.MeshBasicMaterial({ color: 0x4f8cff }));
   phoneGlow.rotation.x = -Math.PI / 2; phoneGlow.rotation.z = 0.3; phoneGlow.position.set(2.35, 0.786, -0.45);
   room.add(phone, phoneGlow);
+  // soft key light on his face for the "About me" shot (the desk lamp sits behind his head from there)
+  const faceLight = new THREE.PointLight(0xfff4e6, 0, 3.2, 1.5);
+  faceLight.position.set(0.75, 1.55, -0.45);
+  room.add(faceLight);
   const lampLight = new THREE.PointLight(0xffc98a, 0.6, 4, 2);
   lampLight.position.set(2.45, 1.2, -1.55);
   room.add(lampLight);
@@ -781,7 +785,7 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
     hemi.intensity = k.hemi;
     renderer.toneMappingExposure = k.exp;
     night.value = k.night;
-    lampLight.intensity = k.lamp;
+    lampBase = k.lamp;
     stars.visible = m === "night";
     sunDisc.visible = m !== "night";
     (sunDisc.material as THREE.MeshBasicMaterial).color.set(m === "sunset" ? "#ffb070" : "#fff1c8");
@@ -821,7 +825,7 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
 
   const clockT = new THREE.Clock();
   const tmp = new THREE.Vector3();
-  let lastScreen = 0, raf = 0, lastT = 0;
+  let lastScreen = 0, raf = 0, lastT = 0, lampBase = 0.4;
   const loop = () => {
     raf = requestAnimationFrame(loop);
     if (document.hidden) return;
@@ -850,6 +854,9 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
     const goal = atYou ? wrapped - swivel.rotation.y : Math.sin(t * 0.35) * 0.05 + mouseX * 0.03;
     const diff = Math.atan2(Math.sin(goal - seatTop.rotation.y), Math.cos(goal - seatTop.rotation.y));
     seatTop.rotation.y += diff * (reduce ? 1 : 1 - Math.exp(-frameDt * 3.2));
+    const lit = focused === "about" ? 1 : 0;
+    faceLight.intensity += (lit * 1.6 - faceLight.intensity) * Math.min(1, frameDt * 4);
+    lampLight.intensity += ((lit ? 0.1 : lampBase) - lampLight.intensity) * Math.min(1, frameDt * 4);
     avatar.scale.set(1, 1 + (reduce ? 0 : Math.sin(t * 1.6) * 0.004), 1);
 
     if (t - lastScreen > 0.1) { mapScreen.draw(t); codeScreen.draw(t); drawTv(t); lastScreen = t; }
