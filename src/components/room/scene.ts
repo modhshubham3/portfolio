@@ -1489,7 +1489,7 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
     (sunDisc.material as THREE.MeshBasicMaterial).color.set(m === "sunset" ? "#ffb070" : "#fff1c8");
     sunDisc.position.set(m === "sunset" ? -700 : -500, m === "sunset" ? 60 : 240, -2100);
     busLights.forEach((b) => (b.visible = m !== "day"));
-    const gm = glass.material as THREE.MeshPhysicalMaterial; gm.opacity = m === "night" ? 0.14 : m === "sunset" ? 0.1 : 0.08; gm.metalness = m === "night" ? 0.2 : 0.05;   // a faint reflection, no glare spot from the downlights
+    const gm = glass.material as THREE.MeshPhysicalMaterial; gm.opacity = m === "night" ? 0.04 : 0.08; gm.metalness = 0.05;   // a faint reflection, no glare spot from the downlights
   }
 
   /* ── post-processing by quality tier: AO on high, bloom on medium+, SMAA when there's no MSAA ── */
