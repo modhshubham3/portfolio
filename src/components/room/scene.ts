@@ -940,6 +940,7 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
       m.castShadow = true; m.receiveShadow = true; detail.add(m); return m;
     };
     const white = std("#f1f1ee", 0.45), cableW = std("#ecebe8", 0.5), cableK = std("#151618", 0.55);
+    const cableRed = std("#e0141e", 0.42);      // his OnePlus SUPERVOOC cable: red with white ends
 
     /* phone, face up, top toward the wall, lock screen lit */
     const phoneSpot = findSpot(2.47, -1.0, 0.16, 0.08, 0.22, TOP, 1.6);
@@ -1079,7 +1080,9 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
           port, port.clone().addScaledVector(dirP, 0.01).setY(Y), p2, p2.clone().lerp(ge, 0.5).addScaledVector(side, 0.03), ge,
           V(gr.x - 0.004, TOP - 0.012, gr.z + 0.004), V(gr.x, under, gr.z),
           V(gr.x + 0.03, (under + bt.y) * 0.55, (gr.z + bt.z) / 2), V(bt.x + 0.01, bt.y + 0.09, bt.z), bt,
-        ], 0.0017, cableW, 220);
+        ], 0.0019, cableRed, 220);
+        // white strain-relief boots at both ends, and the USB-A plug going into the charger
+        detail.add(rbox(0.014, 0.02, 0.0085, cableW, bt.x, bt.y + 0.01, bt.z, 0.002));
       }
       // black leads from the plugs up to the cable run at the back of the desk
       plugTops.slice(0, 2).forEach((p, k) => tube([p, V(p.x + 0.02, p.y + 0.06, p.z), V(2.69, 0.16 + k * 0.05, p.z + 0.04), V(2.7, 0.3, -0.9 - k * 0.12), V(2.705, 0.5 + k * 0.05, -1.0 - k * 0.15)], 0.0028, cableK, 60));
@@ -1229,19 +1232,23 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
       g2.save(); g2.translate(w2 / 2, h2 / 2); g2.rotate(-Math.PI / 2); g2.fillStyle = "rgba(235,190,120,.9)"; g2.font = "600 26px Georgia, serif"; g2.textAlign = "center"; g2.textBaseline = "middle"; g2.fillText("AMNEX", 0, 0); g2.restore(); });
     const tab = new THREE.Mesh(new RoundedBoxGeometry(0.0095, 0.0022, 0.036, 2, 0.0008), [std("#5a2f1b", 0.6), std("#5a2f1b", 0.6), new THREE.MeshStandardMaterial({ map: tabTex.tex, roughness: 0.55 }), std("#5a2f1b", 0.6), std("#5a2f1b", 0.6), std("#5a2f1b", 0.6)]);
     tab.position.set(-0.0268, 0.0042, -0.0405); tab.rotation.y = 0.32; keys.add(tab);
-    // Royal Enfield key: a rubber teardrop head with the chrome-rimmed emblem, steel blade with its cuts
-    const drop = new THREE.Shape(); drop.absarc(0, 0, 0.0165, -Math.PI * 0.82, Math.PI * 0.82, false); drop.lineTo(-0.024, 0.0); drop.closePath();
-    const head = new THREE.Mesh(new THREE.ExtrudeGeometry(drop, { depth: 0.0055, bevelEnabled: true, bevelSize: 0.0018, bevelThickness: 0.0018, bevelSegments: 3, curveSegments: 32 }).rotateX(-Math.PI / 2), std("#121214", 0.75));
-    const keyG = new THREE.Group(); keyG.add(head); head.position.y = 0.0018;
-    const emb = new THREE.Mesh(new THREE.CircleGeometry(0.0105, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: photoTex("/models/props/kc-relogo.webp"), transparent: true, roughness: 0.2, metalness: 0.3, polygonOffset: true, polygonOffsetFactor: -2 }));
-    emb.position.y = 0.0092; keyG.add(emb);
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.0106, 0.0007, 8, 48), chrome); rim.rotation.x = Math.PI / 2; rim.position.y = 0.0092; keyG.add(rim);
-    const bladeS = new THREE.Shape(); bladeS.moveTo(0, -0.0035); bladeS.lineTo(0.038, -0.0035); bladeS.lineTo(0.041, 0); bladeS.lineTo(0.038, 0.0035);
-    for (let i = 0; i < 5; i++) { const x = 0.034 - i * 0.006; bladeS.lineTo(x, 0.0035); bladeS.lineTo(x - 0.0015, 0.0018); bladeS.lineTo(x - 0.003, 0.0035); }
-    bladeS.lineTo(0, 0.0035); bladeS.closePath();
-    const blade = new THREE.Mesh(new THREE.ExtrudeGeometry(bladeS, { depth: 0.0022, bevelEnabled: false }).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xb8bbbf, roughness: 0.3, metalness: 1 }));
-    blade.position.set(0.014, 0.003, 0); keyG.add(blade);
-    keyG.position.set(0.036, 0, -0.016); keyG.rotation.y = 0.52; keys.add(keyG);     // head tip on the ring, blade pointing up-right
+    // Royal Enfield key, as in his photo: a round black rubber head with a lug for the ring (with its slot),
+    // a domed chrome-rimmed emblem in the middle, a lip where the straight flat blade comes out, a groove along the blade
+    const rubber = std("#111113", 0.78);
+    const keyG = new THREE.Group();
+    const headS = new THREE.Shape(); headS.absarc(0, 0, 0.0175, 0, Math.PI * 2, false);
+    const head = new THREE.Mesh(new THREE.ExtrudeGeometry(headS, { depth: 0.0052, bevelEnabled: true, bevelSize: 0.0016, bevelThickness: 0.0016, bevelSegments: 3, curveSegments: 48 }).rotateX(-Math.PI / 2), rubber);
+    head.position.y = 0.0016; keyG.add(head);
+    const lug = new THREE.Mesh(new RoundedBoxGeometry(0.014, 0.0072, 0.014, 3, 0.0032), rubber); lug.position.set(-0.0118, 0.0044, -0.0102); lug.rotation.y = 0.75; keyG.add(lug);
+    const slot = new THREE.Mesh(new THREE.PlaneGeometry(0.0065, 0.0024).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x050505 })); slot.position.set(-0.0148, 0.0083, -0.0128); slot.rotation.y = 0.75; keyG.add(slot);
+    const lip = new THREE.Mesh(new RoundedBoxGeometry(0.006, 0.0064, 0.0165, 2, 0.0022), rubber); lip.position.set(0.0168, 0.0036, 0); keyG.add(lip);
+    const emb = new THREE.Mesh(new THREE.CircleGeometry(0.0098, 48).rotateX(-Math.PI / 2), new THREE.MeshPhysicalMaterial({ map: photoTex("/models/props/kc-relogo.webp"), roughness: 0.2, clearcoat: 1, clearcoatRoughness: 0.08, polygonOffset: true, polygonOffsetFactor: -2 }));
+    emb.position.y = 0.0084; emb.rotation.y = Math.PI / 2; keyG.add(emb);   // the domed sticker; text upright with the blade pointing away
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.0099, 0.0006, 8, 48), chrome); rim.rotation.x = Math.PI / 2; rim.position.y = 0.0084; keyG.add(rim);
+    const steel = new THREE.MeshStandardMaterial({ color: 0xbfc2c6, roughness: 0.32, metalness: 1 });
+    const blade = new THREE.Mesh(new RoundedBoxGeometry(0.043, 0.0025, 0.0068, 2, 0.0009), steel); blade.position.set(0.0405, 0.0026, 0); keyG.add(blade);
+    const groove = new THREE.Mesh(new THREE.PlaneGeometry(0.036, 0.0018).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x6f7378, roughness: 0.45, metalness: 1 })); groove.position.set(0.043, 0.0039, 0.0009); keyG.add(groove);
+    keyG.position.set(0.043, 0, -0.011); keyG.rotation.y = 0.52; keys.add(keyG);     // head tip on the ring, blade pointing up-right
     // the Naruto medallion (his photo of it) in an enamel-and-metal disc, on the small ring
     const medal = new THREE.Mesh(new THREE.CylinderGeometry(0.023, 0.023, 0.0028, 48), new THREE.MeshStandardMaterial({ color: 0x3a3a3e, roughness: 0.3, metalness: 0.9 }));
     medal.position.set(-0.045, 0.0014, 0.05); keys.add(medal);
