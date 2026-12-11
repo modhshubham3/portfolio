@@ -483,7 +483,7 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
   room.add(box(0.09, 2.58, 0.18, granite, -1.74, 1.27, -2.22), box(0.09, 2.58, 0.18, granite, 1.74, 1.27, -2.22), box(3.56, 0.08, 0.2, granite, 0, 0.02, -2.22));
   room.add(box(3.4, 0.05, 0.12, frameMat, 0, 2.53, -2.27), box(3.4, 0.05, 0.12, frameMat, 0, 0.07, -2.27));
   for (const x of [-1.68, -0.6, -0.54, 0.54, 0.6, 1.68]) room.add(box(0.05, 2.46, 0.06, frameMat, x, 1.3, -2.27 + (Math.abs(x) < 0.7 && Math.abs(x) > 0.57 ? 0.03 : 0)));
-  const glass = new THREE.Mesh(new THREE.PlaneGeometry(3.36, 2.44), new THREE.MeshPhysicalMaterial({ color: 0xdfeefa, transparent: true, opacity: 0.08, roughness: 0.04, metalness: 0.1, depthWrite: false }));
+  const glass = new THREE.Mesh(new THREE.PlaneGeometry(3.36, 2.44), new THREE.MeshPhysicalMaterial({ color: 0xdfeefa, transparent: true, opacity: 0.08, roughness: 0.22, metalness: 0.05, depthWrite: false }));
   glass.position.set(0, 1.3, -2.25);
   room.add(glass);
   room.add(rbox(0.03, 0.22, 0.03, steel, -0.5, 1.1, -2.22, 0.008), rbox(0.03, 0.22, 0.03, steel, 0.5, 1.1, -2.22, 0.008));   // sliding pulls
@@ -1483,14 +1483,13 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
     stars.visible = false;
     // his own balcony photos for every time of day: day and sunset from his daytime photo, night from his night photo
     (nightView.material as THREE.MeshBasicMaterial).map = VIEW_TEX[m]; (nightView.material as THREE.MeshBasicMaterial).needsUpdate = true;
-    // the morning and day photos are shot looking down from the balcony: raise them so the open field shows above the rail
-    nightView.position.y = m === "morning" ? 6 : m === "day" ? 12 : m === "sunset" ? 8 : -8;
+        nightView.position.y = 12;   // all four photos are aligned to the same horizon row, so the view never jumps between moods
     nightView.visible = true; city.visible = false; sky.visible = false;
-    sunDisc.visible = m === "day";   // the morning and 6 pm photos are hazy, no visible sun   // the morning photo is hazy, no visible sun
+    sunDisc.visible = false;   // the morning and 6 pm photos are hazy, no visible sun   // the morning photo is hazy, no visible sun
     (sunDisc.material as THREE.MeshBasicMaterial).color.set(m === "sunset" ? "#ffb070" : "#fff1c8");
     sunDisc.position.set(m === "sunset" ? -700 : -500, m === "sunset" ? 60 : 240, -2100);
     busLights.forEach((b) => (b.visible = m !== "day"));
-    const gm = glass.material as THREE.MeshPhysicalMaterial; gm.opacity = m === "night" ? 0.2 : m === "sunset" ? 0.12 : 0.08; gm.metalness = m === "night" ? 0.55 : 0.1;
+    const gm = glass.material as THREE.MeshPhysicalMaterial; gm.opacity = m === "night" ? 0.14 : m === "sunset" ? 0.1 : 0.08; gm.metalness = m === "night" ? 0.2 : 0.05;   // a faint reflection, no glare spot from the downlights
   }
 
   /* ── post-processing by quality tier: AO on high, bloom on medium+, SMAA when there's no MSAA ── */
