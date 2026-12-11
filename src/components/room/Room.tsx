@@ -211,10 +211,10 @@ export default function Room() {
 
       {/* header */}
       <header className="pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-wrap items-start justify-between gap-3 p-4">
-        <div className="pointer-events-auto rounded-2xl border border-white/10 bg-black/50 px-4 py-3 backdrop-blur-md">
-          <div className="text-[17px] font-bold tracking-tight">Shubham Modh</div>
-          <div className="text-[13px] text-white/70">.NET backend developer · {EXPERIENCE_LABEL} yrs</div>
-          <div className="mt-1 flex items-center gap-1.5 text-[12px] text-white/55">
+        <div className="pointer-events-auto rounded-2xl border border-white/10 bg-black/50 px-4 py-3 backdrop-blur-md max-sm:px-3 max-sm:py-2">
+          <div className="text-[17px] font-bold tracking-tight max-sm:text-[15px]">Shubham Modh</div>
+          <div className="text-[13px] text-white/70 max-sm:text-[12px]">.NET backend developer · {EXPERIENCE_LABEL} yrs</div>
+          <div className="mt-1 flex items-center gap-1.5 text-[12px] text-white/55 max-sm:hidden">
             <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7Zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5Z" /></svg>
             {PLACE}
           </div>
@@ -222,12 +222,13 @@ export default function Room() {
         <div className="pointer-events-auto flex flex-wrap items-center gap-2">
           <div className="flex rounded-full border border-white/10 bg-black/50 p-1 backdrop-blur-md" role="group" aria-label="Time of day">
             {(["morning", "day", "sunset", "night"] as Mood[]).map((m) => (
-              <button key={m} onClick={() => pickMood(m)} aria-pressed={mood === m} className={`rounded-full px-3 py-1.5 text-[12px] font-semibold capitalize transition-colors ${mood === m ? "bg-amber-300 text-black" : "text-white/75 hover:text-white"}`}>{m}</button>
+              <button key={m} onClick={() => pickMood(m)} aria-pressed={mood === m} className={`rounded-full px-3 py-1.5 text-[12px] font-semibold capitalize transition-colors max-sm:px-2.5 max-sm:text-[11px] ${mood === m ? "bg-amber-300 text-black" : "text-white/75 hover:text-white"}`}>{m}</button>
             ))}
           </div>
           <button onClick={() => apiRef.current?.setCurtains(!curtainsOpen)} aria-pressed={!curtainsOpen} title="Open or close the curtains (C)" className="rounded-full border border-white/10 bg-black/50 px-3 py-2 text-[12px] font-semibold text-white/85 backdrop-blur-md hover:text-white">
             {curtainsOpen ? "Close curtains" : "Open curtains"}
           </button>
+          <button onClick={close} title="Back to the starting view" className="rounded-full border border-white/10 bg-black/50 px-3 py-2 text-[12px] font-semibold text-white/85 backdrop-blur-md hover:text-white">⟲ Reset view</button>
           <Link href="/" className="rounded-full border border-amber-300/70 bg-amber-300 px-3.5 py-2 text-[12px] font-bold text-black shadow-[0_0_18px_rgba(252,211,77,.45)] hover:brightness-110">← Classic portfolio</Link>
         </div>
       </header>
@@ -245,9 +246,9 @@ export default function Room() {
 
       {!open && ready && (
         <nav className="absolute inset-x-0 bottom-4 z-20 flex justify-center px-3" aria-label="Sections">
-          <div className="flex max-w-full gap-1.5 overflow-x-auto rounded-full border border-white/10 bg-black/55 p-1.5 backdrop-blur-md">
+          <div className="flex max-w-full flex-wrap justify-center gap-1.5 rounded-full border border-white/10 bg-black/55 p-1.5 backdrop-blur-md max-sm:gap-1 max-sm:rounded-2xl">
             {(Object.keys(LABELS) as Spot[]).map((s) => (
-              <button key={s} onClick={() => openSpot(s)} className="shrink-0 rounded-full px-3 py-1.5 text-[12px] font-semibold text-white/80 hover:bg-white/10 hover:text-white">{LABELS[s]}</button>
+              <button key={s} onClick={() => openSpot(s)} className="shrink-0 rounded-full px-3 py-1.5 text-[12px] font-semibold text-white/80 hover:bg-white/10 hover:text-white max-sm:px-2.5 max-sm:text-[11.5px]">{LABELS[s]}</button>
             ))}
           </div>
         </nav>

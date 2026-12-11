@@ -229,6 +229,10 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
   controls.minPolarAngle = 0.02;          // straight down onto the desk ...
   controls.maxPolarAngle = Math.PI - 0.02; // ... and up from the floor
   controls.rotateSpeed = 0.55;
+  controls.dampingFactor = 0.07;
+  // touch: one finger looks around, two fingers pan (the pinch itself is our own dolly, below)
+  controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.PAN };
+  if (matchMedia("(pointer: coarse)").matches) { controls.rotateSpeed = 0.42; controls.panSpeed = 0.5; }
 
   /* the camera lives in the room box; its orbit point may sit on the walls and floor */
   const CAM_BOX = new THREE.Box3(V(-2.55, 0.15, -2.0), V(2.55, 2.7, 2.0));
@@ -246,7 +250,8 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
   /* zoom: wheel / pinch dolly the camera along the ray under the cursor, so the point under the cursor
      stays put and the camera can get to ~12 cm of any surface. Camera and orbit point move together, so the
      zoom never stalls at a min distance; when it settles, the orbit point drops onto the surface in view. */
-  const NEAR_GAP = 0.12;
+  const NEAR_GAP = 0.18;
+  const ZS = 0.86;                            // each wheel notch covers 14% of the way to the surface: small, even steps
   const zoomRay = new THREE.Raycaster(); zoomRay.far = 14;
   const zoomNdc = new THREE.Vector2();
   const zoomVel = new THREE.Vector3();        // translation still to apply (eased over a few frames)
@@ -275,9 +280,9 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
     let len: number;
     if (n < 0) {
       const gap = Math.max(0, (Number.isFinite(hit) ? hit : 3) - NEAR_GAP);
-      len = Math.min(gap, Math.max(0.012, gap * (1 - Math.pow(0.78, -n))));
+      len = Math.min(gap, Math.max(0.01, gap * (1 - Math.pow(ZS, -n))));
     } else {
-      len = -Math.max(0.05, Math.min(Number.isFinite(hit) ? hit : 2, 3) * (Math.pow(1 / 0.78, n) - 1));
+      len = -Math.max(0.04, Math.min(Number.isFinite(hit) ? hit : 2, 3) * (Math.pow(1 / ZS, n) - 1));
     }
     if (Math.abs(len) < 1e-4) return;
     // at a wall / the floor limit the dolly doesn't stop: it slides toward the closest spot to the target it can reach
@@ -285,7 +290,7 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
     if (!CAM_BOX.containsPoint(dest)) {
       if (n < 0 && Number.isFinite(hit)) {
         const q = from.clone().addScaledVector(dir, hit).clamp(CAM_BOX.min, CAM_BOX.max);
-        dest.copy(from).lerp(q, 1 - Math.pow(0.78, -n));
+        dest.copy(from).lerp(q, 1 - Math.pow(ZS, -n));
       } else dest.clamp(CAM_BOX.min, CAM_BOX.max);
     }
     zoomVel.add(dest.sub(from));
@@ -302,7 +307,7 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
   const onWheel = (e: WheelEvent) => {
     e.preventDefault();
     const k = e.deltaMode === 1 ? 1 / 3 : e.deltaMode === 2 ? 3 : 1 / 100;
-    wheelAcc += THREE.MathUtils.clamp(e.deltaY * k * (e.ctrlKey ? 3 : 1), -4, 4);   // ctrl+wheel: trackpad pinch
+    wheelAcc += THREE.MathUtils.clamp(e.deltaY * k * (e.ctrlKey ? 2 : 1), -3, 3);   // ctrl+wheel: trackpad pinch
     wheelX = e.clientX; wheelY = e.clientY;
     fly = null;
   };
@@ -317,7 +322,7 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
     touches.set(e.pointerId, [e.clientX, e.clientY]);
     if (touches.size !== 2 || pinchD <= 0) return;
     const d2 = pinchDist(), [a, b] = [...touches.values()];
-    wheelAcc += -Math.log(d2 / pinchD) / Math.log(1 / 0.78) * 1.6;
+    wheelAcc += -Math.log(d2 / pinchD) / Math.log(1 / ZS);
     wheelX = (a[0] + b[0]) / 2; wheelY = (a[1] + b[1]) / 2; pinchD = d2; fly = null;
   };
   const onTouchUp = (e: PointerEvent) => { touches.delete(e.pointerId); pinchD = touches.size === 2 ? pinchDist() : 0; };
@@ -1194,25 +1199,54 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
   const texL = new THREE.TextureLoader();
   const photoTex = (f: string) => { const t2 = texL.load(f); t2.colorSpace = THREE.SRGBColorSpace; return t2; };
   {
+    /* his keys, laid out as in his photo (read from the room's main side: "up" is toward the window):
+       a split ring in the middle, the fabric strap going up, the carabiner up-left, the Royal Enfield key to the right,
+       the Naruto medallion down-left on its own small ring */
     const keys = new THREE.Group(), TOP = 0.436;
-    const chrome = std("#c9ccd1", 0.22, 0.95);
-    const ring = (x: number, z: number, r: number) => { const o = new THREE.Mesh(new THREE.TorusGeometry(r, 0.0012, 8, 32), chrome); o.rotation.x = Math.PI / 2; o.position.set(x, 0.0013, z); keys.add(o); };
-    ring(0, 0, 0.014); ring(0.022, 0.012, 0.012);
-    // Naruto medallion (from his photo of the keychain)
-    const medal = new THREE.Mesh(new THREE.CylinderGeometry(0.023, 0.023, 0.0025, 40), [std("#2b2b2e", 0.3, 0.8), new THREE.MeshStandardMaterial({ map: photoTex("/models/props/kc-medal.webp"), transparent: true, roughness: 0.25, metalness: 0.2 }), std("#2b2b2e", 0.3, 0.8)]);
-    medal.position.set(-0.03, 0.0013, 0.038); medal.rotation.y = 0.5; keys.add(medal);
-    // the fabric strap with its metal end
-    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.021, 0.0015, 0.095), [std("#141826", 0.9), std("#141826", 0.9), new THREE.MeshStandardMaterial({ map: photoTex("/models/props/kc-strap.webp"), roughness: 0.85 }), std("#141826", 0.9), std("#141826", 0.9), std("#141826", 0.9)]);
-    strap.position.set(0.006, 0.0008, -0.062); strap.rotation.y = 0.15; keys.add(strap);
-    keys.add(box(0.022, 0.003, 0.016, std("#4a3f35", 0.5, 0.6), 0.002, 0.0015, -0.012));
-    // carabiner with the brown leather tab
-    const cara = new THREE.Mesh(new THREE.TorusGeometry(0.016, 0.0022, 8, 32), chrome); cara.scale.set(0.55, 1, 1); cara.rotation.x = Math.PI / 2; cara.position.set(-0.032, 0.0022, -0.028); cara.rotation.z = 0.35; keys.add(cara);
-    const tab = box(0.009, 0.0016, 0.026, std("#6b3a24", 0.6), -0.03, 0.0045, -0.03); tab.rotation.y = 0.35; keys.add(tab);
-    // Royal Enfield key: black rubber head with the logo, steel blade
-    const head = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.017, 0.007, 32), [std("#111113", 0.7), new THREE.MeshStandardMaterial({ map: photoTex("/models/props/kc-relogo.webp"), roughness: 0.5 }), std("#111113", 0.7)]);
-    head.scale.set(1, 1, 1.15); head.position.set(0.045, 0.0035, 0.004); head.rotation.y = -0.4; keys.add(head);
-    const blade = box(0.006, 0.0022, 0.034, std("#b9bcc0", 0.3, 0.9), 0.056, 0.0016, -0.028); blade.rotation.y = -0.4; keys.add(blade);
-    keys.position.set(0.47, TOP, -0.06); keys.rotation.y = 0.3;
+    const chrome = new THREE.MeshStandardMaterial({ color: 0xd4d7db, roughness: 0.18, metalness: 1 });
+    const decal = (tex: string, r: number, x: number, y: number, z: number, rot = 0) => {
+      const d = new THREE.Mesh(new THREE.CircleGeometry(r, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: photoTex(tex), transparent: true, roughness: 0.25, metalness: 0.1, polygonOffset: true, polygonOffsetFactor: -2 }));
+      d.rotation.y = rot; d.position.set(x, y, z); keys.add(d); return d;
+    };
+    // split rings: two turns of flat wire, slightly apart, so they read as real key rings
+    const splitRing = (x: number, z: number, r: number) => {
+      for (const dy of [0.0011, 0.0024]) { const o = new THREE.Mesh(new THREE.TorusGeometry(r, 0.0009, 8, 40), chrome); o.rotation.x = Math.PI / 2; o.position.set(x, dy, z); keys.add(o); }
+    };
+    splitRing(0, 0, 0.0135);
+    splitRing(-0.024, 0.026, 0.009);
+    // the strap: a folded fabric loop with the photo print, stitched edges, and a metal clamp at the ring end
+    const strapTex = photoTex("/models/props/kc-strap.webp");
+    const strap = new THREE.Mesh(new RoundedBoxGeometry(0.021, 0.0018, 0.1, 2, 0.0008), new THREE.MeshStandardMaterial({ map: strapTex, roughness: 0.9 }));
+    strap.position.set(0.01, 0.0012, -0.066); strap.rotation.y = 0.12; keys.add(strap);
+    const clamp = new THREE.Mesh(new RoundedBoxGeometry(0.023, 0.004, 0.015, 2, 0.0012), new THREE.MeshStandardMaterial({ color: 0x5a4c40, roughness: 0.45, metalness: 0.8 }));
+    clamp.position.set(0.004, 0.002, -0.017); clamp.rotation.y = 0.12; keys.add(clamp);
+    // carabiner: a chrome D-shape outline (extruded with a hole), the brown leather tab with AMNEX on it
+    const dShape = (w: number, h: number) => { const sh = new THREE.Shape(); sh.moveTo(-w / 2, -h / 2); sh.lineTo(w / 2, -h / 2); sh.quadraticCurveTo(w / 2 + 0.004, 0, w / 2, h / 2); sh.lineTo(-w / 2, h / 2); sh.quadraticCurveTo(-w / 2 - 0.004, 0, -w / 2, -h / 2); return sh; };
+    const outer = dShape(0.016, 0.044), hole = dShape(0.0095, 0.034); outer.holes.push(new THREE.Path(hole.getPoints(24)));
+    const cara = new THREE.Mesh(new THREE.ExtrudeGeometry(outer, { depth: 0.003, bevelEnabled: true, bevelSize: 0.0006, bevelThickness: 0.0006, bevelSegments: 2 }).rotateX(-Math.PI / 2), chrome);
+    cara.position.set(-0.03, 0.0006, -0.04); cara.rotation.y = 0.32; keys.add(cara);
+    const tabTex = canvasTex(64, 256, (g2, w2, h2) => { g2.fillStyle = "#6e3b23"; g2.fillRect(0, 0, w2, h2); g2.strokeStyle = "rgba(240,200,150,.55)"; g2.setLineDash([6, 5]); g2.lineWidth = 2; g2.strokeRect(5, 5, w2 - 10, h2 - 10);
+      g2.save(); g2.translate(w2 / 2, h2 / 2); g2.rotate(-Math.PI / 2); g2.fillStyle = "rgba(235,190,120,.9)"; g2.font = "600 26px Georgia, serif"; g2.textAlign = "center"; g2.textBaseline = "middle"; g2.fillText("AMNEX", 0, 0); g2.restore(); });
+    const tab = new THREE.Mesh(new RoundedBoxGeometry(0.0095, 0.0022, 0.036, 2, 0.0008), [std("#5a2f1b", 0.6), std("#5a2f1b", 0.6), new THREE.MeshStandardMaterial({ map: tabTex.tex, roughness: 0.55 }), std("#5a2f1b", 0.6), std("#5a2f1b", 0.6), std("#5a2f1b", 0.6)]);
+    tab.position.set(-0.0268, 0.0042, -0.0405); tab.rotation.y = 0.32; keys.add(tab);
+    // Royal Enfield key: a rubber teardrop head with the chrome-rimmed emblem, steel blade with its cuts
+    const drop = new THREE.Shape(); drop.absarc(0, 0, 0.0165, -Math.PI * 0.82, Math.PI * 0.82, false); drop.lineTo(-0.024, 0.0); drop.closePath();
+    const head = new THREE.Mesh(new THREE.ExtrudeGeometry(drop, { depth: 0.0055, bevelEnabled: true, bevelSize: 0.0018, bevelThickness: 0.0018, bevelSegments: 3, curveSegments: 32 }).rotateX(-Math.PI / 2), std("#121214", 0.75));
+    const keyG = new THREE.Group(); keyG.add(head); head.position.y = 0.0018;
+    const emb = new THREE.Mesh(new THREE.CircleGeometry(0.0105, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: photoTex("/models/props/kc-relogo.webp"), transparent: true, roughness: 0.2, metalness: 0.3, polygonOffset: true, polygonOffsetFactor: -2 }));
+    emb.position.y = 0.0092; keyG.add(emb);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.0106, 0.0007, 8, 48), chrome); rim.rotation.x = Math.PI / 2; rim.position.y = 0.0092; keyG.add(rim);
+    const bladeS = new THREE.Shape(); bladeS.moveTo(0, -0.0035); bladeS.lineTo(0.038, -0.0035); bladeS.lineTo(0.041, 0); bladeS.lineTo(0.038, 0.0035);
+    for (let i = 0; i < 5; i++) { const x = 0.034 - i * 0.006; bladeS.lineTo(x, 0.0035); bladeS.lineTo(x - 0.0015, 0.0018); bladeS.lineTo(x - 0.003, 0.0035); }
+    bladeS.lineTo(0, 0.0035); bladeS.closePath();
+    const blade = new THREE.Mesh(new THREE.ExtrudeGeometry(bladeS, { depth: 0.0022, bevelEnabled: false }).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xb8bbbf, roughness: 0.3, metalness: 1 }));
+    blade.position.set(0.014, 0.003, 0); keyG.add(blade);
+    keyG.position.set(0.036, 0, -0.016); keyG.rotation.y = 0.52; keys.add(keyG);     // head tip on the ring, blade pointing up-right
+    // the Naruto medallion (his photo of it) in an enamel-and-metal disc, on the small ring
+    const medal = new THREE.Mesh(new THREE.CylinderGeometry(0.023, 0.023, 0.0028, 48), new THREE.MeshStandardMaterial({ color: 0x3a3a3e, roughness: 0.3, metalness: 0.9 }));
+    medal.position.set(-0.045, 0.0014, 0.05); keys.add(medal);
+    decal("/models/props/kc-medal.webp", 0.0215, -0.045, 0.0029, 0.05, 0.3);
+    keys.position.set(0.47, TOP, -0.06); keys.rotation.y = 0.0;
     keys.traverse((o) => { o.castShadow = true; o.receiveShadow = true; });
     room.add(keys);
 
@@ -1406,8 +1440,16 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
   let fly: { p0: THREE.Vector3; l0: THREE.Vector3; p1: THREE.Vector3; l1: THREE.Vector3; f0: number; f1: number; t0: number; ms: number } | null = null;
   const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
   function focus(s: Spot | null) {
-    const base = POSES[s ?? "home"];
-    const pose = camera.aspect < 0.8 && base.portrait ? base.portrait : base;
+    const base = POSES[s ?? "home"], portrait = camera.aspect < 0.8;
+    let pose = portrait && base.portrait ? base.portrait : base;
+    // phones: sections without their own portrait shot step back and widen, so the whole object fits the narrow view
+    if (portrait && !base.portrait) {
+      const pos = pose.look.clone().add(pose.pos.clone().sub(pose.look).multiplyScalar(1.5)).clamp(CAM_BOX.min, CAM_BOX.max);
+      pose = { pos, look: pose.look, fov: Math.min(pose.fov + 14, 86) };
+    }
+    // ... and with a section open, the picture slides up so the object sits above the panel (which covers the lower part)
+    shiftTo = portrait && s && !base.portrait ? 0.17 : 0;
+    poseFov = pose.fov;
     focused = s;
     if (s === "view") setCurtains(true);
     controls.maxDistance = 3.6;
@@ -1469,10 +1511,13 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     const shot = POSES[focused ?? "home"];
-    camera.fov = camera.aspect < 0.8 && shot.portrait ? shot.portrait.fov : shot.fov;
+    camera.fov = poseFov ?? (camera.aspect < 0.8 && shot.portrait ? shot.portrait.fov : shot.fov);
+    if (shift > 1e-4) camera.setViewOffset(w, h, 0, h * shift, w, h);
     camera.updateProjectionMatrix();
     composer?.setSize(w, h);
   };
+  let shift = 0, shiftTo = 0;     // vertical view offset, as a fraction of the screen height
+  let poseFov: number | null = null;
   const ro = new ResizeObserver(resize);
   ro.observe(host);
   resize();
@@ -1486,6 +1531,13 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
     if (document.hidden) return;
     const t = clockT.getElapsedTime();
     const frameDt = Math.min(0.1, t - lastT); lastT = t;
+    if (Math.abs(shiftTo - shift) > 1e-4) {
+      shift += (shiftTo - shift) * Math.min(1, frameDt * 3.5);
+      if (Math.abs(shiftTo - shift) <= 1e-4) shift = shiftTo;
+      const w = host.clientWidth, h = host.clientHeight;
+      if (shift > 1e-4) camera.setViewOffset(w, h, 0, h * shift, w, h); else camera.clearViewOffset();
+      camera.updateProjectionMatrix();
+    }
     if (fly) {
       const k = Math.min(1, (performance.now() - fly.t0) / fly.ms), e = ease(k);
       camera.position.lerpVectors(fly.p0, fly.p1, e);
@@ -1494,10 +1546,10 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
       if (k >= 1) fly = null;
     }
     // zoom: one raycast per frame for whatever the wheel / pinch asked for, then ease the dolly in
-    if (wheelAcc !== 0) { dollyAt(wheelAcc, wheelX, wheelY); wheelAcc = 0; }
+    if (wheelAcc !== 0) { const n = THREE.MathUtils.clamp(wheelAcc, -1.2, 1.2); dollyAt(n, wheelX, wheelY); wheelAcc = Math.abs(wheelAcc - n) < 0.02 ? 0 : wheelAcc - n; }
     const zooming = zoomVel.lengthSq() > 0;
     if (zooming) {
-      tmp.copy(zoomVel).multiplyScalar(reduce ? 1 : 1 - Math.exp(-frameDt * 14));
+      tmp.copy(zoomVel).multiplyScalar(reduce ? 1 : 1 - Math.exp(-frameDt * 9));
       camera.position.add(tmp); controls.target.add(tmp); zoomVel.sub(tmp);
       if (zoomVel.lengthSq() < 1e-8) { camera.position.add(zoomVel); controls.target.add(zoomVel); zoomVel.set(0, 0, 0); repivot(); }
     }
