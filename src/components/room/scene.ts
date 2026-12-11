@@ -1074,10 +1074,11 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
         const bt = V(sx - 0.004, sy + 0.0425 + 0.05, zAt(2) - 0.01);
         const under = deskBox.min.y - 0.02;
         const dirP = V(-Math.cos(0.22), 0, Math.sin(0.22)), side = V(Math.sin(0.22), 0, Math.cos(0.22)), Y = TOP + 0.0018;
-        const p2 = port.clone().addScaledVector(dirP, 0.012).addScaledVector(side, 0.045).setY(Y);
         const ge = V(gr.x - 0.022, Y, gr.z + 0.012);
         tube([
-          port, port.clone().addScaledVector(dirP, 0.01).setY(Y), p2, p2.clone().lerp(ge, 0.5).addScaledVector(side, 0.03), ge,
+          port, port.clone().addScaledVector(dirP, 0.022).setY(Y), port.clone().addScaledVector(dirP, 0.045).addScaledVector(side, 0.022).setY(Y),
+          port.clone().addScaledVector(dirP, 0.042).addScaledVector(side, 0.06).setY(Y), port.clone().addScaledVector(dirP, 0.012).addScaledVector(side, 0.085).setY(Y),
+          port.clone().lerp(ge, 0.55).addScaledVector(side, 0.075).setY(Y), ge,
           V(gr.x - 0.004, TOP - 0.012, gr.z + 0.004), V(gr.x, under, gr.z),
           V(gr.x + 0.03, (under + bt.y) * 0.55, (gr.z + bt.z) / 2), V(bt.x + 0.01, bt.y + 0.09, bt.z), bt,
         ], 0.0019, cableRed, 220);
@@ -1203,8 +1204,7 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
   const photoTex = (f: string) => { const t2 = texL.load(f); t2.colorSpace = THREE.SRGBColorSpace; return t2; };
   {
     /* his keys, laid out as in his photo (read from the room's main side: "up" is toward the window):
-       a split ring in the middle, the fabric strap going up, the carabiner up-left, the Royal Enfield key to the right,
-       the Naruto medallion down-left on its own small ring */
+       a split ring in the middle, the fabric strap going up, the Royal Enfield key to the right, the Naruto medallion down-left */
     const keys = new THREE.Group(), TOP = 0.436;
     const chrome = new THREE.MeshStandardMaterial({ color: 0xd4d7db, roughness: 0.18, metalness: 1 });
     const decal = (tex: string, r: number, x: number, y: number, z: number, rot = 0) => {
@@ -1216,22 +1216,12 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
       for (const dy of [0.0011, 0.0024]) { const o = new THREE.Mesh(new THREE.TorusGeometry(r, 0.0009, 8, 40), chrome); o.rotation.x = Math.PI / 2; o.position.set(x, dy, z); keys.add(o); }
     };
     splitRing(0, 0, 0.0135);
-    splitRing(-0.024, 0.026, 0.009);
     // the strap: a folded fabric loop with the photo print, stitched edges, and a metal clamp at the ring end
     const strapTex = photoTex("/models/props/kc-strap.webp");
     const strap = new THREE.Mesh(new RoundedBoxGeometry(0.021, 0.0018, 0.1, 2, 0.0008), new THREE.MeshStandardMaterial({ map: strapTex, roughness: 0.9 }));
     strap.position.set(0.01, 0.0012, -0.066); strap.rotation.y = 0.12; keys.add(strap);
     const clamp = new THREE.Mesh(new RoundedBoxGeometry(0.023, 0.004, 0.015, 2, 0.0012), new THREE.MeshStandardMaterial({ color: 0x5a4c40, roughness: 0.45, metalness: 0.8 }));
     clamp.position.set(0.004, 0.002, -0.017); clamp.rotation.y = 0.12; keys.add(clamp);
-    // carabiner: a chrome D-shape outline (extruded with a hole), the brown leather tab with AMNEX on it
-    const dShape = (w: number, h: number) => { const sh = new THREE.Shape(); sh.moveTo(-w / 2, -h / 2); sh.lineTo(w / 2, -h / 2); sh.quadraticCurveTo(w / 2 + 0.004, 0, w / 2, h / 2); sh.lineTo(-w / 2, h / 2); sh.quadraticCurveTo(-w / 2 - 0.004, 0, -w / 2, -h / 2); return sh; };
-    const outer = dShape(0.016, 0.044), hole = dShape(0.0095, 0.034); outer.holes.push(new THREE.Path(hole.getPoints(24)));
-    const cara = new THREE.Mesh(new THREE.ExtrudeGeometry(outer, { depth: 0.003, bevelEnabled: true, bevelSize: 0.0006, bevelThickness: 0.0006, bevelSegments: 2 }).rotateX(-Math.PI / 2), chrome);
-    cara.position.set(-0.03, 0.0006, -0.04); cara.rotation.y = 0.32; keys.add(cara);
-    const tabTex = canvasTex(64, 256, (g2, w2, h2) => { g2.fillStyle = "#6e3b23"; g2.fillRect(0, 0, w2, h2); g2.strokeStyle = "rgba(240,200,150,.55)"; g2.setLineDash([6, 5]); g2.lineWidth = 2; g2.strokeRect(5, 5, w2 - 10, h2 - 10);
-      g2.save(); g2.translate(w2 / 2, h2 / 2); g2.rotate(-Math.PI / 2); g2.fillStyle = "rgba(235,190,120,.9)"; g2.font = "600 26px Georgia, serif"; g2.textAlign = "center"; g2.textBaseline = "middle"; g2.fillText("AMNEX", 0, 0); g2.restore(); });
-    const tab = new THREE.Mesh(new RoundedBoxGeometry(0.0095, 0.0022, 0.036, 2, 0.0008), [std("#5a2f1b", 0.6), std("#5a2f1b", 0.6), new THREE.MeshStandardMaterial({ map: tabTex.tex, roughness: 0.55 }), std("#5a2f1b", 0.6), std("#5a2f1b", 0.6), std("#5a2f1b", 0.6)]);
-    tab.position.set(-0.0268, 0.0042, -0.0405); tab.rotation.y = 0.32; keys.add(tab);
     // Royal Enfield key, as in his photo: a round black rubber head with a lug for the ring (with its slot),
     // a domed chrome-rimmed emblem in the middle, a lip where the straight flat blade comes out, a groove along the blade
     const rubber = std("#111113", 0.78);
@@ -1251,8 +1241,8 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
     keyG.position.set(0.043, 0, -0.011); keyG.rotation.y = 0.52; keys.add(keyG);     // head tip on the ring, blade pointing up-right
     // the Naruto medallion (his photo of it) in an enamel-and-metal disc, on the small ring
     const medal = new THREE.Mesh(new THREE.CylinderGeometry(0.023, 0.023, 0.0028, 48), new THREE.MeshStandardMaterial({ color: 0x3a3a3e, roughness: 0.3, metalness: 0.9 }));
-    medal.position.set(-0.045, 0.0014, 0.05); keys.add(medal);
-    decal("/models/props/kc-medal.webp", 0.0215, -0.045, 0.0029, 0.05, 0.3);
+    medal.position.set(-0.025, 0.0014, 0.025); keys.add(medal);
+    decal("/models/props/kc-medal.webp", 0.0215, -0.025, 0.0029, 0.025, 0.3);
     keys.position.set(0.47, TOP, -0.06); keys.rotation.y = 0.0;
     keys.traverse((o) => { o.castShadow = true; o.receiveShadow = true; });
     room.add(keys);
@@ -1487,7 +1477,7 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
     // his own balcony photos for every time of day: day and sunset from his daytime photo, night from his night photo
     (nightView.material as THREE.MeshBasicMaterial).map = VIEW_TEX[m]; (nightView.material as THREE.MeshBasicMaterial).needsUpdate = true;
     // the morning and day photos are shot looking down from the balcony: raise them so the open field shows above the rail
-    nightView.position.y = m === "morning" ? 6 : m === "day" ? 2 : -8;
+    nightView.position.y = m === "morning" ? 6 : m === "day" ? 12 : -8;
     nightView.visible = true; city.visible = false; sky.visible = false;
     sunDisc.visible = m !== "night" && m !== "morning";   // the morning photo is hazy, no visible sun
     (sunDisc.material as THREE.MeshBasicMaterial).color.set(m === "sunset" ? "#ffb070" : "#fff1c8");
