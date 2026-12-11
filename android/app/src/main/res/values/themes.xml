@@ -1,0 +1,10 @@
+<resources>
+    <!-- same dark plum as the room's loading screen, so opening the app never flashes white -->
+    <style name="RoomTheme" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/room_bg</item>
+        <item name="android:statusBarColor">@color/room_bg</item>
+        <item name="android:navigationBarColor">@color/room_bg</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+    </style>
+    <color name="room_bg">#1B1922</color>
+</resources>
