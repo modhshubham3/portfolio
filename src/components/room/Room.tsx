@@ -127,8 +127,8 @@ function PanelBody({ spot }: { spot: Spot }) {
     case "view":
       return (
         <div className="grid gap-3 text-[15px] leading-relaxed text-white/80">
-          <p>The view from my desk: the road below, an open green stretch, and the towers beyond.</p>
-          <p className="text-white/60">Drag to look around. Switch between morning, day, sunset and night at the top.</p>
+          <p>The view from my desk: the road below, an open field, and the towers beyond.</p>
+          <p className="text-white/60">Drag to look around. Switch between morning, day, sunset and night at the top, and open or close the curtains (or click them, or press C).</p>
         </div>
       );
   }
@@ -141,6 +141,7 @@ export default function Room() {
   const [open, setOpen] = useState<Spot | null>(null);
   const [tip, setTip] = useState<{ s: Spot; x: number; y: number } | null>(null);
   const [mood, setMood] = useState<Mood>("day");
+  const [curtainsOpen, setCurtainsOpen] = useState(true);
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
 
@@ -159,6 +160,7 @@ export default function Room() {
           place: PLACE,
           onHover: (s, x, y) => setTip(s ? { s, x, y } : null),
           onPick: (s) => { setOpen(s); setTip(null); api?.focus(s); },
+          onCurtains: setCurtainsOpen,
         });
         apiRef.current = api;
         // start in the mood of the hour in Ahmedabad
@@ -223,6 +225,9 @@ export default function Room() {
               <button key={m} onClick={() => pickMood(m)} aria-pressed={mood === m} className={`rounded-full px-3 py-1.5 text-[12px] font-semibold capitalize transition-colors ${mood === m ? "bg-amber-300 text-black" : "text-white/75 hover:text-white"}`}>{m}</button>
             ))}
           </div>
+          <button onClick={() => apiRef.current?.setCurtains(!curtainsOpen)} aria-pressed={!curtainsOpen} title="Open or close the curtains (C)" className="rounded-full border border-white/10 bg-black/50 px-3 py-2 text-[12px] font-semibold text-white/85 backdrop-blur-md hover:text-white">
+            {curtainsOpen ? "Close curtains" : "Open curtains"}
+          </button>
           <Link href="/" className="rounded-full border border-amber-300/70 bg-amber-300 px-3.5 py-2 text-[12px] font-bold text-black shadow-[0_0_18px_rgba(252,211,77,.45)] hover:brightness-110">← Classic portfolio</Link>
         </div>
       </header>
