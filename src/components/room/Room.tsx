@@ -282,9 +282,14 @@ function Loader({ pct }: { pct: number }) {
     if (shown < 100 || phase !== "in") return;
     const wait = Math.max(0, 1400 - (Date.now() - t0));
     const a = window.setTimeout(() => setPhase("out"), wait + 250);
-    const b = window.setTimeout(() => setPhase("gone"), wait + 1150);
-    return () => { window.clearTimeout(a); window.clearTimeout(b); };
+    return () => window.clearTimeout(a);
   }, [shown, phase, t0]);
+  // after the fade, take it out of the page (its own effect, so the phase change above can't cancel it)
+  useEffect(() => {
+    if (phase !== "out") return;
+    const b = window.setTimeout(() => setPhase("gone"), 900);
+    return () => window.clearTimeout(b);
+  }, [phase]);
   if (phase === "gone") return null;
   const status = shown < 10 ? "Opening the room…" : shown < 45 ? "Bringing in the desk and the lounge…" : shown < 80 ? "Putting the chai on…" : shown < 100 ? "Switching on the lights…" : "Welcome in.";
   return (
