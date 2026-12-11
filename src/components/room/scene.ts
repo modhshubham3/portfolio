@@ -36,7 +36,7 @@ type Callbacks = {
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 /** his phone's wallpaper (a file in public/models), drawn under the live lock-screen clock; empty = default gradient */
-const PHONE_WALLPAPER = "";
+const PHONE_WALLPAPER = "/models/phone-wall.webp";   // his own lock screen (OnePlus 15R)
 const FLOOR_DROP = 21; // 7th floor: the street is ~21 m below the room floor
 
 /* camera shots, taken from inside the room: position, target, fov, and a portrait variant for phones */
@@ -490,14 +490,14 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
   };
   const setCurtains = (open: boolean) => { curtainTo = open ? 1 : 0; cb.onCurtains?.(open); };
   {
-    const cg = new THREE.PlaneGeometry(0.95, 2.62, 48, 1);
+    const cg = new THREE.PlaneGeometry(0.95, 2.62, 48, 1).translate(0, -1.31, 0);   // pivot at the rings
     const cp = cg.attributes.position;
     for (let i = 0; i < cp.count; i++) cp.setZ(i, Math.sin(cp.getX(i) * 52) * 0.035);
     cg.computeVertexNormals();
     const cm = new THREE.MeshStandardMaterial({ color: 0xd9cdb8, roughness: 0.95, side: THREE.DoubleSide });
     const ringGeo = new THREE.TorusGeometry(0.022, 0.004, 8, 20);
     for (const side of [-1, 1]) {         // hem 1.5 cm off the floor, top at the rings; each panel hangs from the rod end
-      const c = new THREE.Mesh(cg, cm); c.position.set(side * 1.3, 1.325, -2.08); c.castShadow = true; c.receiveShadow = true; c.name = "curtain"; room.add(c);
+      const c = new THREE.Mesh(cg, cm); c.position.set(side * 1.3, 2.635, -2.08); c.castShadow = true; c.receiveShadow = true; c.name = "curtain"; room.add(c);
       const rings = Array.from({ length: 12 }, () => { const r = new THREE.Mesh(ringGeo, steel); r.rotation.y = Math.PI / 2; r.position.set(0, 2.66, -2.08); room.add(r); return r; });
       curtains.push({ mesh: c, rings, side });
     }
@@ -951,6 +951,16 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
         const cx = lock.g, w = 320, h = 680;
         if (wall) { const s2 = Math.max(w / wall.width, h / wall.height); cx.drawImage(wall, (w - wall.width * s2) / 2, (h - wall.height * s2) / 2, wall.width * s2, wall.height * s2); }
         else { const gr = cx.createLinearGradient(0, 0, w, h); gr.addColorStop(0, "#0f2a2a"); gr.addColorStop(0.5, "#16584f"); gr.addColorStop(1, "#b5e3c9"); cx.fillStyle = gr; cx.fillRect(0, 0, w, h); }
+        if (wall) {
+          const top = cx.createLinearGradient(0, 0, 0, 40); top.addColorStop(0, "rgba(14,12,10,1)"); top.addColorStop(0.75, "rgba(14,12,10,.92)"); top.addColorStop(1, "rgba(14,12,10,0)");
+          cx.fillStyle = top; cx.fillRect(0, 0, w, 40);
+          const now = new Date(), ist = new Date(now.getTime() + (now.getTimezoneOffset() + 330) * 60000);
+          cx.fillStyle = "rgba(255,255,255,.92)"; cx.font = "500 13px system-ui, sans-serif";
+          cx.textAlign = "left"; cx.fillText(`${String(ist.getHours()).padStart(2, "0")}:${String(ist.getMinutes()).padStart(2, "0")}`, 18, 25);
+          cx.textAlign = "right"; cx.fillText("5G  ▮▮▮  61%", w - 16, 25);
+          cx.fillStyle = "#000"; cx.beginPath(); cx.arc(w / 2, 21, 8, 0, Math.PI * 2); cx.fill();
+          lock.tex.needsUpdate = true; return;
+        }
         const sh = cx.createLinearGradient(0, 0, 0, h); sh.addColorStop(0, "rgba(0,0,0,.35)"); sh.addColorStop(0.35, "rgba(0,0,0,0)"); sh.addColorStop(0.7, "rgba(0,0,0,0)"); sh.addColorStop(1, "rgba(0,0,0,.35)");
         cx.fillStyle = sh; cx.fillRect(0, 0, w, h);
         cx.fillStyle = "#000"; cx.beginPath(); cx.arc(w / 2, 22, 9, 0, Math.PI * 2); cx.fill();             // punch-hole selfie camera
@@ -974,23 +984,37 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
         lock.tex.needsUpdate = true;
       };
       paint(); drawPhone = paint;
+      const isl = rbox(0.038, 0.0022, 0.038, std("#1b1c1f", 0.4, 0.5), 0.054, -0.0007, 0.017, 0.011); g.add(isl);
+      const lensMat = new THREE.MeshPhysicalMaterial({ color: 0x07080a, roughness: 0.05, metalness: 0.3, clearcoat: 1 });
+      const pill = rbox(0.031, 0.0012, 0.014, std("#0c0d0f", 0.3, 0.6), 0.054, -0.0019, 0.0255, 0.0065); g.add(pill);
+      const lens = (x: number, z: number, r: number) => { const c = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.0016, 24), lensMat); c.position.set(x, -0.002, z); g.add(c);
+        const rim = new THREE.Mesh(new THREE.TorusGeometry(r, 0.0007, 6, 24), std("#3a3c40", 0.3, 0.9)); rim.rotation.x = Math.PI / 2; rim.position.set(x, -0.0026, z); g.add(rim); };
+      lens(0.0625, 0.0255, 0.0052); lens(0.0455, 0.0255, 0.0052); lens(0.0625, 0.008, 0.0052);
+      const flash = new THREE.Mesh(new THREE.CylinderGeometry(0.0035, 0.0035, 0.0014, 18), new THREE.MeshStandardMaterial({ color: 0xf3ead2, emissive: 0x332b18, roughness: 0.3 })); flash.position.set(0.0455, -0.002, 0.008); g.add(flash);
+      const mark = canvasTex(64, 64, (cx2) => { cx2.clearRect(0, 0, 64, 64); cx2.strokeStyle = "rgba(10,10,12,.9)"; cx2.lineWidth = 4; cx2.strokeRect(12, 16, 32, 32); cx2.fillStyle = "rgba(10,10,12,.9)"; cx2.font = "700 22px system-ui"; cx2.textAlign = "center"; cx2.fillText("1", 28, 41); cx2.fillText("+", 46, 20); });
+      const markM = new THREE.Mesh(new THREE.PlaneGeometry(0.012, 0.012).rotateX(Math.PI / 2).rotateY(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: mark.tex, transparent: true, roughness: 0.4 }));
+      markM.position.set(0.005, -0.0001, 0); g.add(markM);
       if (PHONE_WALLPAPER) { const im = new Image(); im.onload = () => { wall = im; paint(); }; im.src = PHONE_WALLPAPER; }
       // the lit display under the glass: emissive so it glows, with the glass on top for reflections
       const scrG = new THREE.PlaneGeometry(0.0715, 0.1575).rotateX(-Math.PI / 2).rotateY(-Math.PI / 2);
       const scrM = new THREE.Mesh(scrG, new THREE.MeshBasicMaterial({ map: lock.tex, color: 0xcfcfcf }));
-      scrM.position.y = 0.00855; g.add(scrM);
+      scrM.position.y = 0.0088; g.add(scrM);
       const glare = new THREE.Mesh(scrG, new THREE.MeshPhysicalMaterial({ color: 0xffffff, transparent: true, opacity: 0.06, roughness: 0.05, clearcoat: 1, depthWrite: false }));
-      glare.position.y = 0.0087; g.add(glare);
+      glare.position.y = 0.0091; g.add(glare);
       for (const [x, len, zs] of [[0.028, 0.026, 1], [-0.004, 0.016, 1], [0.034, 0.014, -1]] as const)       // volume, power, and the Plus key on the other side
         g.add(rbox(len, 0.0032, 0.0016, std("#3a3d43", 0.3, 0.85), x, 0.0042, zs * 0.0387, 0.0007));
       g.add(rbox(0.0035, 0.0032, 0.009, std("#08080a", 0.6), -0.0813, 0.0042, 0, 0.0012));                    // USB-C port
       for (const z of [-0.012, -0.016, -0.02, 0.016]) g.add(new THREE.Mesh(new THREE.CircleGeometry(0.0007, 8).rotateY(-Math.PI / 2), std("#050505")).translateX(-0.0816).translateY(0.0042).translateZ(z));   // speaker and mic holes
-      g.position.set(phoneSpot.x, phoneSpot.y, phoneSpot.z); g.rotation.y = 0.22;
+      // everything turns over about the phone's long axis; the island lifts it 2 mm off the desk when face up
+      const flipG = new THREE.Group(); flipG.name = "phone";
+      for (const c of [...g.children]) { c.position.y -= 0.0042; flipG.add(c); }
+      flipG.position.y = 0.0042 + 0.0029; g.add(flipG); phoneFlip = flipG;
+      g.position.set(phoneSpot.x, phoneSpot.y, phoneSpot.z); g.rotation.y = 0.22; g.name = "phone";
       g.traverse((m) => { m.castShadow = true; m.receiveShadow = true; });
       detail.add(g);
       g.updateMatrixWorld(true);
-      const plugC = rbox(0.016, 0.0055, 0.011, cableW, 0, 0, 0, 0.0025); plugC.position.copy(V(-0.0895, 0.0042, 0).applyMatrix4(g.matrixWorld)); plugC.rotation.y = 0.22; detail.add(plugC);
-      port = V(-0.0975, 0.0042, 0).applyMatrix4(g.matrixWorld);
+      const plugC = rbox(0.016, 0.0055, 0.011, cableW, 0, 0, 0, 0.0025); plugC.position.copy(V(-0.0895, 0.0071, 0).applyMatrix4(g.matrixWorld)); plugC.rotation.y = 0.22; detail.add(plugC);
+      port = V(-0.0975, 0.0071, 0).applyMatrix4(g.matrixWorld);
     }
 
     /* cable grommet in the desk top behind the keyboard: the phone cable goes down through it */
@@ -1152,7 +1176,67 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
     ]);
   }
 
-  let drawPhone: (() => void) | null = null;   // set once the desk is loaded; repaints the phone's lock-screen clock
+  /* PC tower front (measured: x 2.175, z -0.306..-0.129, y 0.05..0.43): two fans with colour-cycling rings and a power LED */
+  const rgb: THREE.Mesh[] = [];
+  for (const y of [0.17, 0.31]) {
+    const r = new THREE.Mesh(new THREE.TorusGeometry(0.052, 0.0025, 8, 48), new THREE.MeshBasicMaterial({ color: 0x7c3aed, toneMapped: false }));
+    r.rotation.y = Math.PI / 2; r.position.set(2.171, y, -0.2175); room.add(r); rgb.push(r);
+  }
+  { const pl = new THREE.Mesh(new THREE.CircleGeometry(0.003, 12).rotateY(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.6, 1.6, 2.4), toneMapped: false })); pl.position.set(2.171, 0.41, -0.16); room.add(pl); }
+  // monitor standby LEDs, on the bottom bezel near the right corner of each screen (desk-model coordinates)
+  for (const [bl, br] of [[V(-1.8757, 0.97, -2.1909), V(-1.2845, 0.97, -2.1076)], [V(-2.4695, 0.97, -2.0939), V(-1.9502, 0.97, -2.2046)]]) {
+    const n = br.clone().sub(bl).cross(V(0, 1, 0)).normalize();
+    const led = new THREE.Mesh(new THREE.SphereGeometry(0.0022, 10, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.8, 1.8, 2.2), toneMapped: false }));
+    led.position.copy(br.clone().lerp(bl, 0.05)).setY(0.957).addScaledVector(n, n.z > 0 ? 0.012 : -0.012); deskG.add(led);
+  }
+
+  /* on the coffee table (top at y 0.435, centre about 0.35, 0.14): his keys and his OnePlus earbuds case */
+  const texL = new THREE.TextureLoader();
+  const photoTex = (f: string) => { const t2 = texL.load(f); t2.colorSpace = THREE.SRGBColorSpace; return t2; };
+  {
+    const keys = new THREE.Group(), TOP = 0.436;
+    const chrome = std("#c9ccd1", 0.22, 0.95);
+    const ring = (x: number, z: number, r: number) => { const o = new THREE.Mesh(new THREE.TorusGeometry(r, 0.0012, 8, 32), chrome); o.rotation.x = Math.PI / 2; o.position.set(x, 0.0013, z); keys.add(o); };
+    ring(0, 0, 0.014); ring(0.022, 0.012, 0.012);
+    // Naruto medallion (from his photo of the keychain)
+    const medal = new THREE.Mesh(new THREE.CylinderGeometry(0.023, 0.023, 0.0025, 40), [std("#2b2b2e", 0.3, 0.8), new THREE.MeshStandardMaterial({ map: photoTex("/models/props/kc-medal.webp"), transparent: true, roughness: 0.25, metalness: 0.2 }), std("#2b2b2e", 0.3, 0.8)]);
+    medal.position.set(-0.03, 0.0013, 0.038); medal.rotation.y = 0.5; keys.add(medal);
+    // the fabric strap with its metal end
+    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.021, 0.0015, 0.095), [std("#141826", 0.9), std("#141826", 0.9), new THREE.MeshStandardMaterial({ map: photoTex("/models/props/kc-strap.webp"), roughness: 0.85 }), std("#141826", 0.9), std("#141826", 0.9), std("#141826", 0.9)]);
+    strap.position.set(0.006, 0.0008, -0.062); strap.rotation.y = 0.15; keys.add(strap);
+    keys.add(box(0.022, 0.003, 0.016, std("#4a3f35", 0.5, 0.6), 0.002, 0.0015, -0.012));
+    // carabiner with the brown leather tab
+    const cara = new THREE.Mesh(new THREE.TorusGeometry(0.016, 0.0022, 8, 32), chrome); cara.scale.set(0.55, 1, 1); cara.rotation.x = Math.PI / 2; cara.position.set(-0.032, 0.0022, -0.028); cara.rotation.z = 0.35; keys.add(cara);
+    const tab = box(0.009, 0.0016, 0.026, std("#6b3a24", 0.6), -0.03, 0.0045, -0.03); tab.rotation.y = 0.35; keys.add(tab);
+    // Royal Enfield key: black rubber head with the logo, steel blade
+    const head = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.017, 0.007, 32), [std("#111113", 0.7), new THREE.MeshStandardMaterial({ map: photoTex("/models/props/kc-relogo.webp"), roughness: 0.5 }), std("#111113", 0.7)]);
+    head.scale.set(1, 1, 1.15); head.position.set(0.045, 0.0035, 0.004); head.rotation.y = -0.4; keys.add(head);
+    const blade = box(0.006, 0.0022, 0.034, std("#b9bcc0", 0.3, 0.9), 0.056, 0.0016, -0.028); blade.rotation.y = -0.4; keys.add(blade);
+    keys.position.set(0.47, TOP, -0.06); keys.rotation.y = 0.3;
+    keys.traverse((o) => { o.castShadow = true; o.receiveShadow = true; });
+    room.add(keys);
+
+    // OnePlus earbuds case: a glossy black pebble with fine light speckles, a seam across the lid and the wordmark
+    const speck = canvasTex(256, 128, (g2, w2, h2) => { g2.fillStyle = "#0f1013"; g2.fillRect(0, 0, w2, h2); for (let i = 0; i < 260; i++) { g2.fillStyle = `rgba(230,230,230,${0.25 + Math.random() * 0.5})`; g2.fillRect(Math.random() * w2, Math.random() * h2, 1.2, 1.2); } });
+    const caseG = new THREE.Group();
+    const pebble = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 24), new THREE.MeshPhysicalMaterial({ map: speck.tex, roughness: 0.3, clearcoat: 0.7, clearcoatRoughness: 0.15 }));
+    pebble.scale.set(0.0335, 0.0145, 0.027); caseG.add(pebble);
+    // lid seam (a slightly slanted line across the top third) and the wordmark, as one decal on the crown
+    const word = canvasTex(512, 384, (g2, w2, h2) => {
+      g2.clearRect(0, 0, w2, h2);
+      g2.strokeStyle = "rgba(0,0,0,.85)"; g2.lineWidth = 5; g2.beginPath(); g2.moveTo(0, 120); g2.lineTo(w2, 92); g2.stroke();
+      g2.strokeStyle = "rgba(255,255,255,.12)"; g2.lineWidth = 2; g2.beginPath(); g2.moveTo(0, 126); g2.lineTo(w2, 98); g2.stroke();
+      g2.fillStyle = "rgba(200,200,200,.92)"; g2.font = "600 54px system-ui, sans-serif"; g2.textAlign = "center"; g2.textBaseline = "middle"; g2.fillText("ONEPLUS", w2 / 2, 200);
+    });
+    const wm = new THREE.Mesh(new THREE.PlaneGeometry(0.03, 0.0225).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: word.tex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+    wm.position.y = 0.0148; caseG.add(wm);
+    caseG.position.set(0.13, TOP + 0.0145, -0.03); caseG.rotation.y = -0.5;
+    caseG.traverse((o) => { o.castShadow = true; o.receiveShadow = true; });
+    room.add(caseG);
+  }
+
+  let drawPhone: (() => void) | null = null;
+  let phoneFlip: THREE.Group | null = null, phoneTo = 0, phoneK = 0;   // 0 screen up, 1 face down (back and cameras up)   // set once the desk is loaded; repaints the phone's lock-screen clock
   /* steam from the mug, soft contact shadows under the furniture */
   const steamTex = canvasTex(64, 64, (g) => { const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, "rgba(255,255,255,.55)"); r.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = r; g.fillRect(0, 0, 64, 64); });
   // the desk mug and the cup on the coffee table both hold chai (rim heights measured from the loaded models)
@@ -1306,6 +1390,7 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
     const s = pick(e.clientX, e.clientY);
     const hit0 = ray.intersectObject(room, true).find((h) => h.object.visible && (h.object as THREE.Mesh).isMesh);
     if (hit0?.object.name === "curtain") { setCurtains(curtainTo < 0.5); return; }
+    for (let o: THREE.Object3D | null = hit0?.object ?? null; o; o = o.parent) if (o.name === "phone") { phoneTo = phoneTo < 0.5 ? 1 : 0; return; }
     if (!s) return;
     // only if nothing else is in front of it (e.g. clicking the desk must not open the TV behind it)
     const first = ray.intersectObject(room, true).find((h) => h.object.visible && (h.object as THREE.Mesh).isMesh);
@@ -1359,6 +1444,7 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
     (sunDisc.material as THREE.MeshBasicMaterial).color.set(m === "sunset" ? "#ffb070" : "#fff1c8");
     sunDisc.position.set(m === "sunset" ? -700 : -500, m === "sunset" ? 60 : 240, -2100);
     busLights.forEach((b) => (b.visible = m !== "day"));
+    const gm = glass.material as THREE.MeshPhysicalMaterial; gm.opacity = m === "night" ? 0.2 : m === "sunset" ? 0.12 : 0.08; gm.metalness = m === "night" ? 0.55 : 0.1;
   }
 
   /* ── post-processing by quality tier: AO on high, bloom on medium+, SMAA when there's no MSAA ── */
@@ -1443,6 +1529,14 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
     });
     if (Math.abs(curtainTo - curtainK) > 0.001) { curtainK += (curtainTo - curtainK) * Math.min(1, frameDt * 2.2); layoutCurtains(curtainK); }
     if (drawPhone && t - lastPhone > 20) { drawPhone(); lastPhone = t; }
+    if (phoneFlip && Math.abs(phoneTo - phoneK) > 0.001) {
+      phoneK += Math.sign(phoneTo - phoneK) * Math.min(Math.abs(phoneTo - phoneK), frameDt * 1.6);
+      const e = phoneK * phoneK * (3 - 2 * phoneK);
+      phoneFlip.rotation.x = e * Math.PI; phoneFlip.position.y = 0.0042 + 0.0029 * (1 - e) + Math.sin(e * Math.PI) * 0.06;
+    }
+    // the AC's air keeps the curtains moving a little
+    if (!reduce) for (const c of curtains) { c.mesh.rotation.x = Math.sin(t * 0.55 + c.side) * 0.009 + Math.sin(t * 1.6 + c.side * 2) * 0.003; }
+    for (const [i, r] of rgb.entries()) (r.material as THREE.MeshBasicMaterial).color.setHSL((t * 0.08 + i * 0.12) % 1, 0.9, 0.55).multiplyScalar(1.6);
     const now = new Date();
     const ist = new Date(now.getTime() + (now.getTimezoneOffset() + 330) * 60000);
     minP.rotation.z = -((ist.getMinutes() + ist.getSeconds() / 60) / 60) * Math.PI * 2;
