@@ -1,6 +1,6 @@
 {
-  "versionCode": 2,
-  "versionName": "1.1",
-  "notes": "The app now checks for new versions when it opens.",
+  "versionCode": 3,
+  "versionName": "1.2",
+  "notes": "Opens the latest version of the room every time you come back to the app.",
   "url": "https://shubham-modh.vercel.app/app/ShubhamModh-Room.apk"
 }

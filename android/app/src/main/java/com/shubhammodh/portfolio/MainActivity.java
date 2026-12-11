@@ -34,6 +34,7 @@ public class MainActivity extends Activity {
     private static final String HOST = "shubham-modh.vercel.app";
     private static final String START = "https://" + HOST + "/room/";
     private WebView web;
+    private long pausedAt = 0;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -52,7 +53,8 @@ public class MainActivity extends Activity {
         s.setSupportZoom(false);
         s.setLoadWithOverviewMode(true);
         s.setUseWideViewPort(true);
-        s.setUserAgentString(s.getUserAgentString() + " ShubhamModhApp/1.0");
+        s.setUserAgentString(s.getUserAgentString() + " ShubhamModhApp/1.2");
+        s.setCacheMode(WebSettings.LOAD_DEFAULT);   // the site sends max-age=0, must-revalidate: always checks for a newer version
 
         web.setWebChromeClient(new WebChromeClient());
         web.setWebViewClient(new WebViewClient() {
@@ -144,10 +146,14 @@ public class MainActivity extends Activity {
     }
 
     @Override
-    protected void onPause() { super.onPause(); web.onPause(); }
+    protected void onPause() { super.onPause(); web.onPause(); pausedAt = System.currentTimeMillis(); }
 
     @Override
-    protected void onResume() { super.onResume(); web.onResume(); }
+    protected void onResume() {
+        super.onResume(); web.onResume();
+        // back after more than a minute: load the room again, so changes published to the site show up
+        if (pausedAt > 0 && System.currentTimeMillis() - pausedAt > 60_000) { web.clearCache(false); web.reload(); checkForUpdate(); }
+    }
 
     @SuppressWarnings("deprecation")
     @Override
