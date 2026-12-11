@@ -93,7 +93,7 @@ export default function HeroTemplate() {
                 </span>
               </span>
               <span className="text-[13.5px] text-muted">
-                My desk on the 7th floor in Ahmedabad. Walk around, zoom in, click to explore.
+                My desk in Ahmedabad. Walk around, zoom in, click to explore.
               </span>
             </span>
             <span aria-hidden="true" className="ml-1 text-[20px] text-[#6d3bf5] transition-transform duration-200 group-hover:translate-x-1">

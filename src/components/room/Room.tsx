@@ -9,7 +9,7 @@ import type { Mood, SceneApi, Spot } from "./scene";
    header, markers over clickable objects, the tooltip, and the panel each object opens.
    Everything here is also on the text portfolio at /, which the header links to. */
 
-const PLACE = "The Atlantis 84 · 7th floor, Ahmedabad";
+const PLACE = "Ahmedabad, India";
 
 const LABELS: Record<Spot, string> = {
   projects: "Projects",
@@ -63,7 +63,7 @@ function PanelBody({ spot }: { spot: Spot }) {
           <p className="text-[20px] font-bold text-white">Hi, I&apos;m Shubham.</p>
           <p>I&apos;m a .NET backend developer at Amnex Infotechnologies in Ahmedabad. I build the systems that track about 700 city buses live: GPS ingestion, trip and ETA logic, and the maps a control room watches all day.</p>
           <p>{EXPERIENCE_LABEL} years of experience ({EXPERIENCE_BREAKDOWN}). Open to .NET and full-stack roles, in Ahmedabad or remote.</p>
-          <p className="text-white/60">This is my room on the 7th floor. Click around: the monitor, the whiteboard, the shelves and my phone each open a part of my work.</p>
+          <p className="text-white/60">This is my room. Click around: the monitor, the whiteboard, the shelves and my phone each open a part of my work.</p>
         </div>
       );
     case "experience":
@@ -144,6 +144,7 @@ export default function Room() {
   const [curtainsOpen, setCurtainsOpen] = useState(true);
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [loadPct, setLoadPct] = useState(0);
 
   useEffect(() => {
     let disposed = false;
@@ -161,6 +162,7 @@ export default function Room() {
           onHover: (s, x, y) => setTip(s ? { s, x, y } : null),
           onPick: (s) => { setOpen(s); setTip(null); api?.focus(s); },
           onCurtains: setCurtainsOpen,
+          onProgress: (p) => setLoadPct((q) => Math.max(q, p)),
         });
         apiRef.current = api;
         // start in the mood of the hour in Ahmedabad
@@ -214,10 +216,6 @@ export default function Room() {
         <div className="pointer-events-auto rounded-2xl border border-white/10 bg-black/50 px-4 py-3 backdrop-blur-md max-sm:px-3 max-sm:py-2">
           <div className="text-[17px] font-bold tracking-tight max-sm:text-[15px]">Shubham Modh</div>
           <div className="text-[13px] text-white/70 max-sm:text-[12px]">.NET backend developer · {EXPERIENCE_LABEL} yrs</div>
-          <div className="mt-1 flex items-center gap-1.5 text-[12px] text-white/55 max-sm:hidden">
-            <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7Zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5Z" /></svg>
-            {PLACE}
-          </div>
         </div>
         <div className="pointer-events-auto flex flex-wrap items-center gap-2">
           <div className="flex rounded-full border border-white/10 bg-black/50 p-1 backdrop-blur-md" role="group" aria-label="Time of day">
@@ -254,14 +252,7 @@ export default function Room() {
         </nav>
       )}
 
-      {!ready && !failed && (
-        <div className="absolute inset-0 z-40 grid place-items-center bg-[#0d1117]">
-          <div className="text-center">
-            <div className="mx-auto h-10 w-10 animate-spin rounded-full border-2 border-white/15 border-t-amber-300" />
-            <p className="mt-4 text-[13px] tracking-wide text-white/60">Opening the room…</p>
-          </div>
-        </div>
-      )}
+      {!failed && <Loader pct={ready ? loadPct : Math.min(loadPct, 8)} />}
       {failed && (
         <div className="absolute inset-0 z-40 grid place-items-center bg-[#0d1117] p-6 text-center">
           <div>
@@ -270,6 +261,61 @@ export default function Room() {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/* Loading screen: name in big serif, a live percentage, and what's being loaded, then it fades into the room.
+   Holds on for at least ~1.4 s so it never just flashes; gives up waiting after 20 s. */
+function Loader({ pct }: { pct: number }) {
+  const [shown, setShown] = useState(0);      // the number on screen counts up smoothly to pct
+  const [phase, setPhase] = useState<"in" | "out" | "gone">("in");
+  const [t0] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      const target = Date.now() - t0 > 20000 ? 100 : pct;
+      setShown((v) => (v >= target ? v : Math.min(target, v + Math.max(1, Math.round((target - v) / 6)))));
+    }, 40);
+    return () => window.clearInterval(id);
+  }, [pct, t0]);
+  useEffect(() => {
+    if (shown < 100 || phase !== "in") return;
+    const wait = Math.max(0, 1400 - (Date.now() - t0));
+    const a = window.setTimeout(() => setPhase("out"), wait + 250);
+    const b = window.setTimeout(() => setPhase("gone"), wait + 1150);
+    return () => { window.clearTimeout(a); window.clearTimeout(b); };
+  }, [shown, phase, t0]);
+  if (phase === "gone") return null;
+  const status = shown < 10 ? "Opening the room…" : shown < 45 ? "Bringing in the desk and the lounge…" : shown < 80 ? "Putting the chai on…" : shown < 100 ? "Switching on the lights…" : "Welcome in.";
+  return (
+    <div role="status" aria-live="polite" aria-label={`Loading the room, ${shown}%`}
+      className={`absolute inset-0 z-50 flex flex-col bg-[#1b1922] text-[#f5ede6] transition-opacity duration-700 ${phase === "out" ? "pointer-events-none opacity-0" : "opacity-100"}`}>
+      <div className="mx-auto flex w-full max-w-[1240px] flex-1 flex-col px-6 py-10 sm:px-10">
+        <div className="flex justify-between text-[13px] text-white/65">
+          <span>Portfolio</span>
+          <span>Ahmedabad, India</span>
+        </div>
+        <div className="mt-auto flex items-end justify-between gap-6">
+          <div className="min-w-0">
+            <p className="text-[15px] text-white/70">.NET Backend Developer <span className="text-amber-300">+</span> Real-time Systems</p>
+            <h1 className="mt-2 font-serif text-[clamp(48px,8.2vw,124px)] font-bold leading-[0.95] tracking-[-0.02em] sm:whitespace-nowrap">
+              Shubham Modh<span className="text-amber-300">.</span>
+            </h1>
+            <p className="mt-5 text-[15px] text-white/70">Systems that stay up.</p>
+          </div>
+          <div className="shrink-0 pb-1 font-sans text-[clamp(44px,6vw,76px)] font-extralight leading-none text-white/55 tabular-nums">
+            {shown}<sup className="ml-0.5 align-top text-[0.45em]">%</sup>
+          </div>
+        </div>
+        <div className="mt-10 h-px w-full bg-white/12">
+          <div className="h-px bg-amber-300/80 transition-[width] duration-200" style={{ width: `${shown}%` }} />
+        </div>
+        <div className="mt-4 flex items-center justify-between gap-4 text-[13px] text-white/65">
+          <span>{status}</span>
+          <span className="max-sm:hidden"><kbd className="mr-1.5 rounded border border-white/25 px-1.5 py-0.5 font-sans text-[11px] font-semibold text-white">Drag</kbd>to look around the room</span>
+          <span className="sm:hidden"><kbd className="mr-1.5 rounded border border-white/25 px-1.5 py-0.5 font-sans text-[11px] font-semibold text-white">Swipe</kbd>to look around</span>
+        </div>
+      </div>
     </div>
   );
 }

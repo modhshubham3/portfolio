@@ -29,6 +29,8 @@ type Callbacks = {
   onHover: (s: Spot | null, x: number, y: number) => void;
   onPick: (s: Spot) => void;
   onCurtains?: (open: boolean) => void;
+  /** 0-99 while models and textures load, 100 when everything has arrived */
+  onProgress?: (pct: number) => void;
   markers: Partial<Record<Spot, HTMLElement>>;
   experienceLabel: string;
   place: string;
@@ -196,6 +198,11 @@ function windowShader(m: THREE.MeshStandardMaterial, night: { value: number }) {
 }
 
 export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
+  // every GLTF and texture goes through the default loading manager: report how far along it is
+  const lm = THREE.DefaultLoadingManager;
+  let best = 0;
+  lm.onProgress = (_u, loaded, total) => { const p = Math.min(99, Math.floor((loaded / Math.max(total, 1)) * 100)); if (p > best) { best = p; cb.onProgress?.(p); } };
+  lm.onLoad = () => { best = 100; cb.onProgress?.(100); };
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const small = window.innerWidth < 760;
   const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance", logarithmicDepthBuffer: true, stencil: false });
@@ -1633,6 +1640,7 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
     setCurtains,
     dispose() {
       cancelAnimationFrame(raf);
+      lm.onProgress = () => {}; lm.onLoad = () => {};
       ro.disconnect();
       el.removeEventListener("pointermove", onMove);
       el.removeEventListener("pointerdown", onDown);
