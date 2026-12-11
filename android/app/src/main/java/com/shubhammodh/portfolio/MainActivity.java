@@ -1,0 +1,118 @@
+package com.shubhammodh.portfolio;
+
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.view.View;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+
+/**
+ * The 3D room of shubham-modh.vercel.app, full screen. Pages of the site stay in the app;
+ * mail, LinkedIn, GitHub and other sites open in their own apps.
+ */
+public class MainActivity extends Activity {
+    private static final String HOST = "shubham-modh.vercel.app";
+    private static final String START = "https://" + HOST + "/room/";
+    private WebView web;
+
+    @SuppressLint("SetJavaScriptEnabled")
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        web = new WebView(this);
+        web.setBackgroundColor(Color.parseColor("#1B1922"));
+        setContentView(web);
+        goFullScreen();
+
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);          // the room is a three.js scene
+        s.setDomStorageEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setBuiltInZoomControls(false);       // the room handles pinch itself
+        s.setSupportZoom(false);
+        s.setLoadWithOverviewMode(true);
+        s.setUseWideViewPort(true);
+        s.setUserAgentString(s.getUserAgentString() + " ShubhamModhApp/1.0");
+
+        web.setWebChromeClient(new WebChromeClient());
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
+                Uri u = req.getUrl();
+                if (HOST.equals(u.getHost()) && !u.getPath().endsWith(".pdf")) return false;   // the site itself stays here
+                try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (ActivityNotFoundException ignored) { }
+                return true;
+            }
+
+            @Override
+            public void onReceivedError(WebView view, WebResourceRequest req, WebResourceError err) {
+                if (!req.isForMainFrame()) return;
+                view.loadDataWithBaseURL(null,
+                    "<html><body style='margin:0;height:100vh;display:grid;place-items:center;background:#1B1922;color:#f5ede6;font-family:sans-serif;text-align:center'>"
+                    + "<div><p style='font-size:18px;font-weight:600'>No internet connection</p>"
+                    + "<p style='opacity:.7'>The room loads from the web. Connect and try again.</p>"
+                    + "<a href='" + START + "' style='display:inline-block;margin-top:14px;padding:10px 18px;border-radius:999px;background:#fcd34d;color:#000;font-weight:700;text-decoration:none'>Try again</a></div></body></html>",
+                    "text/html", "utf-8", null);
+            }
+        });
+
+        if (state != null) web.restoreState(state); else web.loadUrl(START);
+    }
+
+    private void goFullScreen() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            WindowInsetsController c = getWindow().getInsetsController();
+            if (c != null) {
+                c.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
+                c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            }
+        } else {
+            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+        }
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) goFullScreen();
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        web.saveState(out);
+    }
+
+    @Override
+    protected void onPause() { super.onPause(); web.onPause(); }
+
+    @Override
+    protected void onResume() { super.onResume(); web.onResume(); }
+
+    @SuppressWarnings("deprecation")
+    @Override
+    public void onBackPressed() {
+        if (web.canGoBack()) web.goBack(); else super.onBackPressed();
+    }
+
+    @Override
+    protected void onDestroy() {
+        web.destroy();
+        super.onDestroy();
+    }
+}
