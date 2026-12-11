@@ -2,6 +2,7 @@ package com.shubhammodh.portfolio;
 
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.graphics.Color;
@@ -17,6 +18,13 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
 
 /**
  * The 3D room of shubham-modh.vercel.app, full screen. Pages of the site stay in the app;
@@ -69,6 +77,43 @@ public class MainActivity extends Activity {
         });
 
         if (state != null) web.restoreState(state); else web.loadUrl(START);
+        checkForUpdate();
+    }
+
+    /* The room itself always comes live from the site. For a new version of this app, the site publishes
+       /app/version.json; when its versionCode is newer, offer the new APK (Android then asks to install it). */
+    private void checkForUpdate() {
+        new Thread(() -> {
+            HttpURLConnection c = null;
+            try {
+                c = (HttpURLConnection) new URL("https://" + HOST + "/app/version.json?t=" + System.currentTimeMillis()).openConnection();
+                c.setConnectTimeout(6000); c.setReadTimeout(6000); c.setUseCaches(false);
+                StringBuilder b = new StringBuilder();
+                try (BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream()))) { String l; while ((l = r.readLine()) != null) b.append(l); }
+                JSONObject j = new JSONObject(b.toString());
+                int latest = j.getInt("versionCode");
+                int mine = getPackageManager().getPackageInfo(getPackageName(), 0).versionCode;
+                if (latest <= mine) return;
+                String url = j.optString("url", "https://" + HOST + "/app/ShubhamModh-Room.apk");
+                String notes = j.optString("notes", "");
+                String name = j.optString("versionName", "");
+                runOnUiThread(() -> {
+                    if (isFinishing()) return;
+                    new AlertDialog.Builder(MainActivity.this)
+                        .setTitle("Update available" + (name.isEmpty() ? "" : " (" + name + ")"))
+                        .setMessage(notes.isEmpty() ? "A new version of the app is ready." : notes)
+                        .setPositiveButton("Update", (d, w) -> {
+                            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); } catch (ActivityNotFoundException ignored) { }
+                        })
+                        .setNegativeButton("Later", null)
+                        .show();
+                });
+            } catch (Exception ignored) {
+                // offline or no version file: just carry on
+            } finally {
+                if (c != null) c.disconnect();
+            }
+        }).start();
     }
 
     private void goFullScreen() {
