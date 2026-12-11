@@ -6,7 +6,7 @@ import Room from "@/components/room/Room";
 export const metadata: Metadata = {
   title: "Shubham Modh · 3D room",
   description:
-    "Step into Shubham Modh's 3D workspace: a .NET developer at his desk on the 7th floor in Ahmedabad. Click the monitor, whiteboard, bookshelf and phone to explore his work.",
+    "Step into Shubham Modh's 3D workspace: a .NET developer at his desk in Ahmedabad. Click the monitor, whiteboard, bookshelf and phone to explore his work.",
 };
 
 export default function RoomPage() {
