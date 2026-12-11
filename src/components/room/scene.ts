@@ -16,7 +16,7 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
    window with BRTS buses on the road below. Clickable objects open portfolio sections. */
 
 export type Spot = "projects" | "about" | "experience" | "education" | "stack" | "contact" | "view";
-export type Mood = "day" | "sunset" | "night";
+export type Mood = "morning" | "day" | "sunset" | "night";
 
 export type SceneApi = {
   focus: (s: Spot | null) => void;
@@ -1148,7 +1148,7 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
   // night: his own photo from the balcony (field, road, towers) as the view, like Varun's Dwarka window
   const viewTex = (f: string) => { const t = new THREE.TextureLoader().load(f); t.colorSpace = THREE.SRGBColorSpace; return t; };
   const nightTex = viewTex("/models/view-night.webp");
-  const VIEW_TEX: Record<Mood, THREE.Texture> = { day: viewTex("/models/view-day.webp"), sunset: viewTex("/models/view-sunset.webp"), night: nightTex };
+  const VIEW_TEX: Record<Mood, THREE.Texture> = { morning: viewTex("/models/view-morning.webp"), day: viewTex("/models/view-day.webp"), sunset: viewTex("/models/view-sunset.webp"), night: nightTex };
   const nightView = new THREE.Mesh(new THREE.PlaneGeometry(150, 112), new THREE.MeshBasicMaterial({ map: nightTex, fog: false, toneMapped: false }));
   nightView.position.set(-0.4, -8, -62); nightView.visible = false;
   scene.add(nightView);
@@ -1284,8 +1284,10 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
   }
   controls.addEventListener("start", () => { fly = null; });
 
-  /* ── day, sunset, night ── */
+  /* ── morning, day, sunset, night ── */
   const MOODS: Record<Mood, { top: string; mid: string; bot: string; fog: string; sun: number; sunCol: string; hemi: number; exp: number; night: number; lamp: number; sunPos: [number, number, number] }> = {
+    // hazy winter morning from his balcony: soft, low, warm-grey light
+    morning: { top: "#aab8c6", mid: "#e4e1da", bot: "#d9d0c2", fog: "#d8d6d0", sun: 1.5, sunCol: "#ffe0b8", hemi: 0.85, exp: 1.0, night: 0.08, lamp: 0.5, sunPos: [-9, 4, -10] },
     day: { top: "#5b9be0", mid: "#cfe2f3", bot: "#d8d3c4", fog: "#d4dfe9", sun: 2.4, sunCol: "#fff3dc", hemi: 0.95, exp: 1.0, night: 0, lamp: 0.4, sunPos: [-6, 10, -9] },
     sunset: { top: "#3a4a7a", mid: "#f59e5b", bot: "#e9b27a", fog: "#e8b48a", sun: 1.6, sunCol: "#ffb36b", hemi: 0.6, exp: 1.05, night: 0.55, lamp: 0.6, sunPos: [-9, 3, -10] },
     night: { top: "#050a18", mid: "#12203c", bot: "#1a1d26", fog: "#0e1626", sun: 0.15, sunCol: "#9fb4ff", hemi: 0.2, exp: 1.15, night: 1, lamp: 0.85, sunPos: [6, 10, -8] },
@@ -1302,8 +1304,10 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
     stars.visible = false;
     // his own balcony photos for every time of day: day and sunset from his daytime photo, night from his night photo
     (nightView.material as THREE.MeshBasicMaterial).map = VIEW_TEX[m]; (nightView.material as THREE.MeshBasicMaterial).needsUpdate = true;
+    // the morning and day photos are shot looking down from the balcony: raise them so the open field shows above the rail
+    nightView.position.y = m === "morning" ? 6 : m === "day" ? 2 : -8;
     nightView.visible = true; city.visible = false; sky.visible = false;
-    sunDisc.visible = m !== "night";
+    sunDisc.visible = m !== "night" && m !== "morning";   // the morning photo is hazy, no visible sun
     (sunDisc.material as THREE.MeshBasicMaterial).color.set(m === "sunset" ? "#ffb070" : "#fff1c8");
     sunDisc.position.set(m === "sunset" ? -700 : -500, m === "sunset" ? 60 : 240, -2100);
     busLights.forEach((b) => (b.visible = m !== "day"));
