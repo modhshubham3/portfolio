@@ -21,18 +21,22 @@ export type Mood = "morning" | "day" | "sunset" | "night";
 export type SceneApi = {
   focus: (s: Spot | null) => void;
   setMood: (m: Mood) => void;
+  setCurtains: (open: boolean) => void;
   dispose: () => void;
 };
 
 type Callbacks = {
   onHover: (s: Spot | null, x: number, y: number) => void;
   onPick: (s: Spot) => void;
+  onCurtains?: (open: boolean) => void;
   markers: Partial<Record<Spot, HTMLElement>>;
   experienceLabel: string;
   place: string;
 };
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+/** his phone's wallpaper (a file in public/models), drawn under the live lock-screen clock; empty = default gradient */
+const PHONE_WALLPAPER = "";
 const FLOOR_DROP = 21; // 7th floor: the street is ~21 m below the room floor
 
 /* camera shots, taken from inside the room: position, target, fov, and a portrait variant for phones */
@@ -340,6 +344,7 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
   // walk around the room with WASD or the arrow keys, Q / E to go down and up (stops at the walls)
   const onKey = (e: KeyboardEvent) => {
     const k = e.key.toLowerCase(); const step = e.shiftKey ? 0.2 : 0.09;
+    if (k === "c" && !(e.target as HTMLElement)?.closest?.("input,textarea")) { setCurtains(curtainTo < 0.5); return; }
     const f = new THREE.Vector3(); camera.getWorldDirection(f); f.y = 0; f.normalize();
     const r = new THREE.Vector3(-f.z, 0, f.x); const mv = new THREE.Vector3();
     if (k === "w" || k === "arrowup") mv.add(f); else if (k === "s" || k === "arrowdown") mv.sub(f);
@@ -472,7 +477,18 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
   room.add(rbox(0.03, 0.22, 0.03, steel, -0.5, 1.1, -2.22, 0.008), rbox(0.03, 0.22, 0.03, steel, 0.5, 1.1, -2.22, 0.008));   // sliding pulls
   room.add(box(0.02, 0.06, 0.015, steel, -0.57, 1.1, -2.235), box(0.02, 0.06, 0.015, steel, 0.57, 1.1, -2.235));             // latches
 
-  /* beige pleated curtains drawn to both sides of the window */
+  /* beige pleated curtains: drawn to the sides, they slide shut over the window (click them, press C, or the HUD button) */
+  const curtains: { mesh: THREE.Mesh; rings: THREE.Mesh[]; side: number }[] = [];
+  const CURTAIN_EDGE = 1.775, CURTAIN_W = 0.95, CURTAIN_SHUT = 1.79;
+  let curtainK = 1, curtainTo = 1;        // 1 open, 0 closed
+  const layoutCurtains = (k: number) => {
+    const w = CURTAIN_W + (1 - k) * (CURTAIN_SHUT - CURTAIN_W);
+    for (const c of curtains) {
+      c.mesh.scale.x = w / CURTAIN_W; c.mesh.position.x = c.side * (CURTAIN_EDGE - w / 2);
+      c.rings.forEach((r, i) => { r.position.x = c.side * (CURTAIN_EDGE - 0.03 - i * ((w - 0.06) / 11)); });
+    }
+  };
+  const setCurtains = (open: boolean) => { curtainTo = open ? 1 : 0; cb.onCurtains?.(open); };
   {
     const cg = new THREE.PlaneGeometry(0.95, 2.62, 48, 1);
     const cp = cg.attributes.position;
@@ -480,15 +496,17 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
     cg.computeVertexNormals();
     const cm = new THREE.MeshStandardMaterial({ color: 0xd9cdb8, roughness: 0.95, side: THREE.DoubleSide });
     const ringGeo = new THREE.TorusGeometry(0.022, 0.004, 8, 20);
-    for (const x of [-1.3, 1.3]) {        // hem 1.5 cm off the floor, top at the rings
-      const c = new THREE.Mesh(cg, cm); c.position.set(x, 1.325, -2.08); c.castShadow = true; c.receiveShadow = true; room.add(c);
-      for (let i = 0; i < 12; i++) { const r = new THREE.Mesh(ringGeo, steel); r.rotation.y = Math.PI / 2; r.position.set(x - 0.45 + i * (0.9 / 11), 2.66, -2.08); room.add(r); }
+    for (const side of [-1, 1]) {         // hem 1.5 cm off the floor, top at the rings; each panel hangs from the rod end
+      const c = new THREE.Mesh(cg, cm); c.position.set(side * 1.3, 1.325, -2.08); c.castShadow = true; c.receiveShadow = true; c.name = "curtain"; room.add(c);
+      const rings = Array.from({ length: 12 }, () => { const r = new THREE.Mesh(ringGeo, steel); r.rotation.y = Math.PI / 2; r.position.set(0, 2.66, -2.08); room.add(r); return r; });
+      curtains.push({ mesh: c, rings, side });
     }
     room.add(seg(V(-1.8, 2.66, -2.08), V(1.8, 2.66, -2.08), 0.012, steel));
     for (const k of [-1, 1]) {
       room.add(ball(0.025, steel, V(k * 1.83, 2.66, -2.08)));
       room.add(box(0.015, 0.05, 0.13, steel, k * 1.65, 2.685, -2.135));
     }
+    layoutCurtains(1);
   }
 
   /* balcony: tiled slab, glass railing in a dark frame with steel bars, terracotta and grey side walls, bird net */
@@ -711,6 +729,8 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
   clock.add(new THREE.Mesh(new THREE.CircleGeometry(0.15, 32), new THREE.MeshStandardMaterial({ map: clockFace.tex })));
   const hourP = new THREE.Group(), minP = new THREE.Group();
   hourP.add(box(0.012, 0.08, 0.005, std("#111"), 0, 0.04, 0.004)); minP.add(box(0.008, 0.115, 0.005, std("#111"), 0, 0.057, 0.006)); clock.add(hourP, minP);
+  const secP = new THREE.Group(); secP.add(box(0.003, 0.15, 0.003, std("#d62828", 0.5), 0, 0.05, 0.009)); clock.add(secP);
+  clock.add(new THREE.Mesh(new THREE.TorusGeometry(0.15, 0.008, 8, 48), std("#1d1d1f", 0.4)), ball(0.008, std("#d62828", 0.5), V(0, 0, 0.011)));
   clock.position.set(-1.65, 2.25, 2.19); clock.rotation.y = Math.PI;
   room.add(clock);
 
@@ -921,39 +941,56 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
     let port: THREE.Vector3 | null = null;
     if (phoneSpot) {
       const g = new THREE.Group();
-      g.add(rbox(0.152, 0.0078, 0.072, std("#17181b", 0.25, 0.5), 0, 0.0039, 0, 0.009));                    // body (frame)
-      g.add(rbox(0.149, 0.0012, 0.069, std("#050506", 0.08, 0.2), 0, 0.0074, 0, 0.008));                    // glass
-      const lock = canvasTex(256, 544, (cx, w, h) => {
-        const gr = cx.createLinearGradient(0, 0, w, h); gr.addColorStop(0, "#1b2d5a"); gr.addColorStop(0.55, "#5a3d7a"); gr.addColorStop(1, "#f08a5d");
-        cx.fillStyle = gr; cx.fillRect(0, 0, w, h);
-        cx.fillStyle = "#000"; cx.beginPath(); cx.roundRect(w / 2 - 34, 14, 68, 18, 9); cx.fill();          // camera island
-        cx.fillStyle = "rgba(255,255,255,.92)"; cx.textAlign = "center";
-        cx.font = "600 15px system-ui, sans-serif"; cx.fillText("Thursday, 10 December", w / 2, 78);
-        cx.font = "200 76px system-ui, sans-serif"; cx.fillText("10:24", w / 2, 150);
+      // about 163 x 76 x 8.3 mm, flat glass on a flat aluminium frame, rounded corners
+      g.add(rbox(0.163, 0.0083, 0.0765, std("#2b2d31", 0.28, 0.85), 0, 0.00415, 0, 0.0095));                // frame
+      g.add(rbox(0.1605, 0.0014, 0.074, new THREE.MeshPhysicalMaterial({ color: 0x050506, roughness: 0.06, clearcoat: 1, clearcoatRoughness: 0.03 }), 0, 0.0078, 0, 0.0088));   // front glass
+      g.add(rbox(0.161, 0.0012, 0.0745, std("#3a3d43", 0.55, 0.1), 0, 0.0007, 0, 0.0088));                  // frosted glass back
+      const lock = canvasTex(320, 680, () => {});
+      let wall: HTMLImageElement | null = null;
+      const paint = () => {
+        const cx = lock.g, w = 320, h = 680;
+        if (wall) { const s2 = Math.max(w / wall.width, h / wall.height); cx.drawImage(wall, (w - wall.width * s2) / 2, (h - wall.height * s2) / 2, wall.width * s2, wall.height * s2); }
+        else { const gr = cx.createLinearGradient(0, 0, w, h); gr.addColorStop(0, "#0f2a2a"); gr.addColorStop(0.5, "#16584f"); gr.addColorStop(1, "#b5e3c9"); cx.fillStyle = gr; cx.fillRect(0, 0, w, h); }
+        const sh = cx.createLinearGradient(0, 0, 0, h); sh.addColorStop(0, "rgba(0,0,0,.35)"); sh.addColorStop(0.35, "rgba(0,0,0,0)"); sh.addColorStop(0.7, "rgba(0,0,0,0)"); sh.addColorStop(1, "rgba(0,0,0,.35)");
+        cx.fillStyle = sh; cx.fillRect(0, 0, w, h);
+        cx.fillStyle = "#000"; cx.beginPath(); cx.arc(w / 2, 22, 9, 0, Math.PI * 2); cx.fill();             // punch-hole selfie camera
+        const now = new Date(), ist = new Date(now.getTime() + (now.getTimezoneOffset() + 330) * 60000);
+        cx.fillStyle = "rgba(255,255,255,.95)"; cx.textAlign = "center";
+        cx.font = "500 14px system-ui, sans-serif"; cx.textAlign = "left"; cx.fillText(`${String(ist.getHours()).padStart(2, "0")}:${String(ist.getMinutes()).padStart(2, "0")}`, 18, 26);
+        cx.textAlign = "right"; cx.fillText("5G  ▮▮▮  87%", w - 16, 26); cx.textAlign = "center";
+        cx.font = "500 17px system-ui, sans-serif"; cx.fillText(ist.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" }), w / 2, 98);
+        cx.font = "300 96px system-ui, sans-serif"; cx.fillText(`${String(ist.getHours()).padStart(2, "0")}:${String(ist.getMinutes()).padStart(2, "0")}`, w / 2, 186);
+        cx.font = "400 13px system-ui, sans-serif"; cx.fillStyle = "rgba(255,255,255,.8)"; cx.fillText("Ahmedabad  ·  24°  Haze", w / 2, 214);
         const card = (y: number, app: string, msg: string, col: string) => {
           cx.fillStyle = "rgba(255,255,255,.22)"; cx.beginPath(); cx.roundRect(14, y, w - 28, 58, 14); cx.fill();
           cx.fillStyle = col; cx.beginPath(); cx.roundRect(24, y + 12, 22, 22, 6); cx.fill();
           cx.textAlign = "left"; cx.fillStyle = "#fff"; cx.font = "700 12px system-ui, sans-serif"; cx.fillText(app, 54, y + 22);
           cx.font = "400 12px system-ui, sans-serif"; cx.fillStyle = "rgba(255,255,255,.85)"; cx.fillText(msg, 54, y + 42); cx.textAlign = "center";
         };
-        card(300, "AVLS alerts", "Bus GJ01-BT-0412 back on route 7", "#f3b31c");
-        card(366, "GitHub", "PR #482 approved: ETA fix", "#24292f");
-        card(432, "Kafka lag", "vehicle-positions: 0 behind", "#22c55e");
-        cx.fillStyle = "rgba(255,255,255,.85)"; cx.beginPath(); cx.roundRect(w / 2 - 50, h - 16, 100, 5, 3); cx.fill();
-      });
-      const scrG = new THREE.PlaneGeometry(0.0655, 0.142).rotateX(-Math.PI / 2).rotateY(-Math.PI / 2);
-      const scrM = new THREE.Mesh(scrG, new THREE.MeshBasicMaterial({ map: lock.tex, color: 0xd8d8d8 }));
-      scrM.position.y = 0.0081; g.add(scrM);
-      for (const [x, len] of [[0.03, 0.022], [-0.004, 0.012], [-0.022, 0.012]] as const)                   // side buttons
-        g.add(rbox(len, 0.003, 0.0016, std("#2a2c30", 0.3, 0.7), x, 0.004, x > 0 ? 0.0365 : -0.0365, 0.0007));
-      g.add(rbox(0.0035, 0.003, 0.009, std("#08080a", 0.6), -0.0748, 0.0039, 0, 0.0012));                    // USB-C port
+        card(430, "GitHub", "PR #482 approved: ETA fix", "#24292f");
+        card(496, "Kafka lag", "vehicle-positions: 0 behind", "#22c55e");
+        cx.fillStyle = "rgba(255,255,255,.9)"; cx.beginPath(); cx.arc(46, h - 52, 20, 0, Math.PI * 2); cx.fill(); cx.beginPath(); cx.arc(w - 46, h - 52, 20, 0, Math.PI * 2); cx.fill();   // torch, camera
+        cx.fillStyle = "rgba(255,255,255,.85)"; cx.beginPath(); cx.roundRect(w / 2 - 50, h - 14, 100, 4, 2); cx.fill();
+        lock.tex.needsUpdate = true;
+      };
+      paint(); drawPhone = paint;
+      if (PHONE_WALLPAPER) { const im = new Image(); im.onload = () => { wall = im; paint(); }; im.src = PHONE_WALLPAPER; }
+      // the lit display under the glass: emissive so it glows, with the glass on top for reflections
+      const scrG = new THREE.PlaneGeometry(0.0715, 0.1575).rotateX(-Math.PI / 2).rotateY(-Math.PI / 2);
+      const scrM = new THREE.Mesh(scrG, new THREE.MeshBasicMaterial({ map: lock.tex, color: 0xcfcfcf }));
+      scrM.position.y = 0.00855; g.add(scrM);
+      const glare = new THREE.Mesh(scrG, new THREE.MeshPhysicalMaterial({ color: 0xffffff, transparent: true, opacity: 0.06, roughness: 0.05, clearcoat: 1, depthWrite: false }));
+      glare.position.y = 0.0087; g.add(glare);
+      for (const [x, len, zs] of [[0.028, 0.026, 1], [-0.004, 0.016, 1], [0.034, 0.014, -1]] as const)       // volume, power, and the Plus key on the other side
+        g.add(rbox(len, 0.0032, 0.0016, std("#3a3d43", 0.3, 0.85), x, 0.0042, zs * 0.0387, 0.0007));
+      g.add(rbox(0.0035, 0.0032, 0.009, std("#08080a", 0.6), -0.0813, 0.0042, 0, 0.0012));                    // USB-C port
+      for (const z of [-0.012, -0.016, -0.02, 0.016]) g.add(new THREE.Mesh(new THREE.CircleGeometry(0.0007, 8).rotateY(-Math.PI / 2), std("#050505")).translateX(-0.0816).translateY(0.0042).translateZ(z));   // speaker and mic holes
       g.position.set(phoneSpot.x, phoneSpot.y, phoneSpot.z); g.rotation.y = 0.22;
       g.traverse((m) => { m.castShadow = true; m.receiveShadow = true; });
       detail.add(g);
       g.updateMatrixWorld(true);
-      port = V(-0.083, 0.0039, 0).applyMatrix4(g.matrixWorld);                                                // plug end at the bottom
-      const plugC = rbox(0.016, 0.0055, 0.011, cableW, 0, 0, 0, 0.0025); plugC.position.copy(V(-0.084, 0.0039, 0).applyMatrix4(g.matrixWorld)); plugC.rotation.y = 0.22; detail.add(plugC);
-      port = V(-0.092, 0.0039, 0).applyMatrix4(g.matrixWorld);
+      const plugC = rbox(0.016, 0.0055, 0.011, cableW, 0, 0, 0, 0.0025); plugC.position.copy(V(-0.0895, 0.0042, 0).applyMatrix4(g.matrixWorld)); plugC.rotation.y = 0.22; detail.add(plugC);
+      port = V(-0.0975, 0.0042, 0).applyMatrix4(g.matrixWorld);
     }
 
     /* cable grommet in the desk top behind the keyboard: the phone cable goes down through it */
@@ -1115,9 +1152,17 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
     ]);
   }
 
+  let drawPhone: (() => void) | null = null;   // set once the desk is loaded; repaints the phone's lock-screen clock
   /* steam from the mug, soft contact shadows under the furniture */
   const steamTex = canvasTex(64, 64, (g) => { const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, "rgba(255,255,255,.55)"); r.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = r; g.fillRect(0, 0, 64, 64); });
-  const steam = Array.from({ length: 6 }, (_, i) => { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: steamTex.tex, transparent: true, depthWrite: false, opacity: 0 })); sp.scale.setScalar(0.05); sp.userData.o = i / 6; room.add(sp); return sp; });
+  // the desk mug and the cup on the coffee table both hold chai (rim heights measured from the loaded models)
+  const CUPS = [V(2.17, 0.851, -1.335), V(0.20, 0.511, 0.21)];
+  const chai = std("#b5814f", 0.18);
+  for (const c of CUPS) { const d = new THREE.Mesh(new THREE.CircleGeometry(0.036, 28), chai); d.rotation.x = -Math.PI / 2; d.position.set(c.x, c.y - 0.007, c.z); room.add(d); }
+  const steam = CUPS.flatMap((c, ci) => Array.from({ length: 9 }, (_, i) => {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: steamTex.tex, color: 0xc9cfd6, transparent: true, depthWrite: false, opacity: 0 }));
+    sp.userData = { o: i / 9 + Math.random() * 0.05, cup: c, seed: ci * 3.1 + i * 1.7 }; sp.renderOrder = 2; room.add(sp); return sp;
+  }));
   const blob = canvasTex(128, 128, (g) => { const r = g.createRadialGradient(64, 64, 0, 64, 64, 64); r.addColorStop(0, "rgba(0,0,0,.42)"); r.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = r; g.fillRect(0, 0, 128, 128); });
   for (const [x, z, sx, sz] of [[1.72, -0.95, 0.9, 0.9], [2.5, -0.9, 0.9, 2.3], [-2.5, -0.78, 0.9, 2.7], [0.2, 1.97, 2.0, 0.6], [-1.95, -1.85, 0.7, 0.7], [-0.95, 1.95, 0.6, 0.6], [1.31, 1.97, 0.5, 0.42]] as const) {
     const sh = new THREE.Mesh(new THREE.PlaneGeometry(sx, sz), new THREE.MeshBasicMaterial({ map: blob.tex, transparent: true, depthWrite: false }));
@@ -1259,6 +1304,8 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
   const onUp = (e: PointerEvent) => {
     if (!down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;
     const s = pick(e.clientX, e.clientY);
+    const hit0 = ray.intersectObject(room, true).find((h) => h.object.visible && (h.object as THREE.Mesh).isMesh);
+    if (hit0?.object.name === "curtain") { setCurtains(curtainTo < 0.5); return; }
     if (!s) return;
     // only if nothing else is in front of it (e.g. clicking the desk must not open the TV behind it)
     const first = ray.intersectObject(room, true).find((h) => h.object.visible && (h.object as THREE.Mesh).isMesh);
@@ -1277,6 +1324,7 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
     const base = POSES[s ?? "home"];
     const pose = camera.aspect < 0.8 && base.portrait ? base.portrait : base;
     focused = s;
+    if (s === "view") setCurtains(true);
     controls.maxDistance = 3.6;
     zoomVel.set(0, 0, 0); wheelAcc = 0;
     if (reduce) { camera.position.copy(pose.pos); controls.target.copy(pose.look); camera.fov = pose.fov; camera.updateProjectionMatrix(); return; }
@@ -1345,6 +1393,7 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
 
   const clockT = new THREE.Clock();
   const tmp = new THREE.Vector3();
+  let lastPhone = 0;
   let lastScreen = 0, raf = 0, lastT = 0, lampBase = 0.4;
   const loop = () => {
     raf = requestAnimationFrame(loop);
@@ -1384,14 +1433,20 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
 
     if (t - lastScreen > 0.1) { mapScreen.draw(t); codeScreen.draw(t); drawTv(t); lastScreen = t; }
     steam.forEach((sp) => {
-      const k = ((t * 0.25 + sp.userData.o) % 1);
-      sp.position.set(2.18 + Math.sin(t * 2 + sp.userData.o * 6) * 0.01, 0.88 + k * 0.22, -1.32);
-      sp.scale.setScalar(0.04 + k * 0.08);
-      (sp.material as THREE.SpriteMaterial).opacity = reduce ? 0 : Math.sin(k * Math.PI) * 0.35;
+      // wisps rise about 25 cm, curl and widen as they cool, fading in at the rim and out at the top
+      const { o, cup, seed } = sp.userData as { o: number; cup: THREE.Vector3; seed: number };
+      const k = (t * 0.22 + o) % 1, curl = (0.006 + k * 0.03);
+      sp.position.set(cup.x + Math.sin(t * 1.3 + seed + k * 5) * curl, cup.y + 0.012 + k * 0.26, cup.z + Math.cos(t * 1.1 + seed * 1.3 + k * 4) * curl);
+      sp.scale.setScalar(0.025 + k * 0.09);
+      const mat = sp.material as THREE.SpriteMaterial;
+      mat.rotation = seed + t * 0.4; mat.opacity = reduce ? 0 : Math.pow(Math.sin(k * Math.PI), 1.4) * 0.6;
     });
+    if (Math.abs(curtainTo - curtainK) > 0.001) { curtainK += (curtainTo - curtainK) * Math.min(1, frameDt * 2.2); layoutCurtains(curtainK); }
+    if (drawPhone && t - lastPhone > 20) { drawPhone(); lastPhone = t; }
     const now = new Date();
     const ist = new Date(now.getTime() + (now.getTimezoneOffset() + 330) * 60000);
-    minP.rotation.z = -(ist.getMinutes() / 60) * Math.PI * 2;
+    minP.rotation.z = -((ist.getMinutes() + ist.getSeconds() / 60) / 60) * Math.PI * 2;
+    secP.rotation.z = -((ist.getSeconds() + ist.getMilliseconds() / 1000) / 60) * Math.PI * 2;
     hourP.rotation.z = -(((ist.getHours() % 12) + ist.getMinutes() / 60) / 12) * Math.PI * 2;
 
     if (!reduce) {
@@ -1432,6 +1487,7 @@ export function createScene(host: HTMLElement, cb: Callbacks): SceneApi {
   return {
     focus,
     setMood,
+    setCurtains,
     dispose() {
       cancelAnimationFrame(raf);
       ro.disconnect();
