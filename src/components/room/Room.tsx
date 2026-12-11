@@ -128,7 +128,7 @@ function PanelBody({ spot }: { spot: Spot }) {
       return (
         <div className="grid gap-3 text-[15px] leading-relaxed text-white/80">
           <p>The view from my desk: the road below, an open green stretch, and the towers beyond.</p>
-          <p className="text-white/60">Drag to look around. Switch between day, sunset and night at the top.</p>
+          <p className="text-white/60">Drag to look around. Switch between morning, day, sunset and night at the top.</p>
         </div>
       );
   }
@@ -163,7 +163,7 @@ export default function Room() {
         apiRef.current = api;
         // start in the mood of the hour in Ahmedabad
         const h = Number(new Intl.DateTimeFormat("en-IN", { hour: "numeric", hour12: false, timeZone: "Asia/Kolkata" }).format(new Date()));
-        const m: Mood = h >= 19 || h < 6 ? "night" : h >= 17 ? "sunset" : "day";
+        const m: Mood = h >= 19 || h < 6 ? "night" : h >= 17 ? "sunset" : h < 10 ? "morning" : "day";
         api.setMood(m); setMood(m);
         setReady(true);
       } catch {
@@ -219,7 +219,7 @@ export default function Room() {
         </div>
         <div className="pointer-events-auto flex flex-wrap items-center gap-2">
           <div className="flex rounded-full border border-white/10 bg-black/50 p-1 backdrop-blur-md" role="group" aria-label="Time of day">
-            {(["day", "sunset", "night"] as Mood[]).map((m) => (
+            {(["morning", "day", "sunset", "night"] as Mood[]).map((m) => (
               <button key={m} onClick={() => pickMood(m)} aria-pressed={mood === m} className={`rounded-full px-3 py-1.5 text-[12px] font-semibold capitalize transition-colors ${mood === m ? "bg-amber-300 text-black" : "text-white/75 hover:text-white"}`}>{m}</button>
             ))}
           </div>
